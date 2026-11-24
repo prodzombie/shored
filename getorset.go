@@ -26,6 +26,11 @@ type run[V any] struct {
 	// the fallback used by fail-safe when the factory fails.
 	stale    entry[V]
 	hasStale bool
+
+	// superseded is set, under the table's lock, when the key is written
+	// while r runs. r's result then goes to its callers but is not stored,
+	// so the newer write is kept.
+	superseded bool
 }
 
 // GetOrSet returns the value stored under key or, on a miss, the value produced by factory.

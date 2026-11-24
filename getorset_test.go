@@ -695,3 +695,33 @@ func TestFactoryFinishingAfterHardTimeoutIsCached(t *testing.T) {
 		t.Fatalf("follow-up GetOrSet: got (%d, %v), want (42, nil)", v, err)
 	}
 }
+
+func TestSetDuringRunIsNotOverwritten(t *testing.T) {
+	ctx := context.Background()
+	c := shored.New[int]()
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	caller := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+			close(started)
+			<-release
+			return 7, nil
+		})
+		caller <- result{v, err}
+	}()
+	receive(t, started, "the factory to start")
+
+	if err := c.Set(ctx, "answer", 99); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	close(release)
+
+	if r := receive(t, caller, "the caller to get the run's result"); r.err != nil || r.value != 7 {
+		t.Fatalf("GetOrSet waiting on the run: got (%d, %v), want the run's (7, nil)", r.value, r.err)
+	}
+	if v, ok, _ := c.Get(ctx, "answer"); !ok || v != 99 {
+		t.Fatalf("Get after the run finished: got (%d, %t), want the newer (99, true)", v, ok)
+	}
+}

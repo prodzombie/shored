@@ -28,10 +28,14 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 	return e, ok
 }
 
+// set stores e for key, superseding any run in progress for key.
 func (t *table[V]) set(key string, e entry[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.entries[key] = e
+	if r, ok := t.runs[key]; ok {
+		r.superseded = true
+	}
 }
 
 func (t *table[V]) remove(key string) {
@@ -74,14 +78,15 @@ func (t *table[V]) acquire(key string, now time.Time) (value V, hit bool, r *run
 	return value, false, r, true
 }
 
-// complete ends r, storing e first when store is true.
+// complete ends r, storing e first when store is true and r was not
+// superseded by a newer write.
 //
 // Storing the value and removing the run must be one step: a caller arriving
 // in between would find neither and call the factory again.
 func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if store {
+	if store && !r.superseded {
 		t.entries[key] = e
 	}
 	delete(t.runs, key)

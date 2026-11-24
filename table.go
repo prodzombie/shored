@@ -38,10 +38,14 @@ func (t *table[V]) set(key string, e entry[V]) {
 	}
 }
 
+// remove deletes the entry for key, superseding any run in progress for key.
 func (t *table[V]) remove(key string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.entries, key)
+	if r, ok := t.runs[key]; ok {
+		r.superseded = true
+	}
 }
 
 // expire makes the entry for key stale while keeping its fail-safe limit.

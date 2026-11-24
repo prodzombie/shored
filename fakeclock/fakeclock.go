@@ -47,6 +47,14 @@ func New(start time.Time) *Clock {
 	return c
 }
 
+// Pending returns how many timers are pending, that is created and neither
+// fired nor stopped.
+func (c *Clock) Pending() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.timers)
+}
+
 // WaitForTimers blocks until at least n timers are pending, that is created
 // and neither fired nor stopped. Tests use it to advance the clock only after
 // the code under test has started waiting on a timer.

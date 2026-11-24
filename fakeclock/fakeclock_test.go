@@ -95,6 +95,27 @@ func TestWaitForTimersReturnsOnceTimersArePending(t *testing.T) {
 	}
 }
 
+func TestPendingCountsTimersNeitherFiredNorStopped(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	d := time.Second
+
+	stopped := clock.NewTimer(d)
+	clock.NewTimer(d)
+	if got := clock.Pending(); got != 2 {
+		t.Fatalf("Pending after creating two timers: got %d, want 2", got)
+	}
+
+	stopped.Stop()
+	if got := clock.Pending(); got != 1 {
+		t.Fatalf("Pending after stopping one: got %d, want 1", got)
+	}
+
+	clock.Advance(d)
+	if got := clock.Pending(); got != 0 {
+		t.Fatalf("Pending after the other fired: got %d, want 0", got)
+	}
+}
+
 func TestStoppedTimerDoesNotFire(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	d := 100 * time.Millisecond

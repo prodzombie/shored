@@ -281,6 +281,11 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+// Expire makes the value stored under key a miss.
+func (c *Cache[V]) Expire(ctx context.Context, key string) error {
+	return c.Delete(ctx, key)
+}
+
 // Get returns the value stored under key and reports whether it was found.
 // A value is found until the instant its duration ends, inclusive.
 func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {

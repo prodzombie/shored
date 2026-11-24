@@ -30,3 +30,20 @@ func TestConcurrentNowAndAdvanceAreSafe(t *testing.T) {
 		t.Fatalf("Now after 50 concurrent advances of 1s: got %v, want %v", got, want)
 	}
 }
+
+func TestTimerFiresWhenClockReachesDeadline(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	d := 100 * time.Millisecond
+	timer := clock.NewTimer(d)
+
+	clock.Advance(d)
+
+	select {
+	case fired := <-timer.C():
+		if !fired.Equal(clock.Now()) {
+			t.Fatalf("timer fired with %v, want the clock's time %v", fired, clock.Now())
+		}
+	default:
+		t.Fatalf("timer did not fire after advancing exactly %v", d)
+	}
+}

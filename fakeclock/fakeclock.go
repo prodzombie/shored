@@ -4,14 +4,24 @@ package fakeclock
 import (
 	"sync"
 	"time"
+
+	"github.com/prodzombie/shored"
 )
 
 // Clock is a clock whose time only changes when Advance is called.
 // It is safe for concurrent use by multiple goroutines.
 type Clock struct {
-	mu  sync.Mutex
-	now time.Time
+	mu     sync.Mutex
+	now    time.Time
+	timers []*timer
 }
+
+type timer struct {
+	deadline time.Time
+	ch       chan time.Time
+}
+
+func (t *timer) C() <-chan time.Time { return t.ch }
 
 // New returns a clock set to start.
 func New(start time.Time) *Clock {
@@ -25,9 +35,29 @@ func (c *Clock) Now() time.Time {
 	return c.now
 }
 
-// Advance moves the clock forward by d.
+// NewTimer returns a timer that fires once the clock has been advanced by d.
+func (c *Clock) NewTimer(d time.Duration) shored.Timer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &timer{deadline: c.now.Add(d), ch: make(chan time.Time, 1)}
+	c.timers = append(c.timers, t)
+	return t
+}
+
+// Advance moves the clock forward by d and fires every timer whose deadline
+// has been reached, including one exactly at the new time.
 func (c *Clock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = c.now.Add(d)
+
+	pending := c.timers[:0]
+	for _, t := range c.timers {
+		if t.deadline.After(c.now) {
+			pending = append(pending, t)
+			continue
+		}
+		t.ch <- c.now
+	}
+	c.timers = pending
 }

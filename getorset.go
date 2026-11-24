@@ -218,10 +218,10 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 		}
 		return r.value, r.err
 	case <-ctx.Done():
-		c.table.leave(key, r)
+		c.leave(key, r)
 		return zero, ctx.Err()
 	case <-expired:
-		c.table.leave(key, r)
+		c.leave(key, r)
 		// Check again now: the max duration may have passed while waiting.
 		e, ok := r.fallback(c.clock.Now(), cfg)
 		if !ok {
@@ -229,6 +229,14 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 		}
 		c.table.storeWhileRunning(key, r, e)
 		return e.value, nil
+	}
+}
+
+// leave counts the caller out of r and, if that abandoned r, cancels its
+// factory. The table decides; the cache acts on it outside the table's lock.
+func (c *Cache[V]) leave(key string, r *run[V]) {
+	if c.table.leave(key, r) {
+		r.cancel()
 	}
 }
 

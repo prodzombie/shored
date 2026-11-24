@@ -35,6 +35,25 @@ func TestFailSafeServesStaleValueWhenFactoryFails(t *testing.T) {
 	}
 }
 
+func TestValueIsNotAFallbackAfterFailSafeMaxDuration(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	maxDuration := time.Hour
+	failSafe := shored.WithFailSafe(maxDuration, 30*time.Second)
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(time.Minute), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(maxDuration + time.Nanosecond)
+
+	v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe)
+
+	if !errors.Is(err, errDatabaseDown) {
+		t.Fatalf("GetOrSet after fail-safe max duration: got (%d, %v), want error %v", v, err, errDatabaseDown)
+	}
+}
+
 func TestValueStoredWithoutFailSafeIsNotAFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))

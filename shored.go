@@ -43,8 +43,9 @@ func WithDefaultDuration(d time.Duration) Option {
 type EntryOption func(*entryConfig)
 
 type entryConfig struct {
-	duration time.Duration
-	failSafe bool
+	duration            time.Duration
+	failSafe            bool
+	failSafeMaxDuration time.Duration
 }
 
 // WithDuration sets how long the value stays in the cache.
@@ -59,16 +60,21 @@ func WithDuration(d time.Duration) EntryOption {
 // fallback. throttleDuration is how long a fallback value is then returned
 // without calling the factory again.
 func WithFailSafe(maxDuration, throttleDuration time.Duration) EntryOption {
-	return func(cfg *entryConfig) { cfg.failSafe = true }
+	return func(cfg *entryConfig) {
+		cfg.failSafe = true
+		cfg.failSafeMaxDuration = maxDuration
+	}
 }
 
 type entry[V any] struct {
-	value     V
+	value V
+
+	// expiresAt is the logical expiry: until then the value is fresh.
 	expiresAt time.Time
 
-	// failSafe records whether the value was stored with fail-safe, which
-	// makes it usable as a fallback after it expires.
-	failSafe bool
+	// keepUntil is the physical limit: until then an expired value can still
+	// serve as a fail-safe fallback. Without fail-safe it equals expiresAt.
+	keepUntil time.Time
 }
 
 // Cache stores values of type V under string keys.
@@ -112,17 +118,27 @@ func (c *Cache[V]) resolve(opts []EntryOption) entryConfig {
 // newEntry builds the entry for value, applying opts on top of the cache's defaults.
 func (c *Cache[V]) newEntry(value V, opts []EntryOption) entry[V] {
 	cfg := c.resolve(opts)
-	return entry[V]{
+	now := c.clock.Now()
+	e := entry[V]{
 		value:     value,
-		expiresAt: c.clock.Now().Add(cfg.duration),
-		failSafe:  cfg.failSafe,
+		expiresAt: now.Add(cfg.duration),
 	}
+	e.keepUntil = e.expiresAt
+	if cfg.failSafe {
+		e.keepUntil = now.Add(cfg.failSafeMaxDuration)
+	}
+	return e
 }
 
 // isFresh reports whether e can still be returned at time now.
 // A value is fresh until the instant its duration ends, inclusive.
 func (e entry[V]) isFresh(now time.Time) bool {
 	return !e.expiresAt.Before(now)
+}
+
+// isKept reports whether e can still serve as a fail-safe fallback at time now.
+func (e entry[V]) isKept(now time.Time) bool {
+	return !e.keepUntil.Before(now)
 }
 
 // Set stores value under key, replacing any previous value.
@@ -228,7 +244,7 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, opts []EntryOpt
 	if err != nil {
 		var zero V
 		v = zero
-		if r.hasStale && r.stale.failSafe && c.resolve(opts).failSafe {
+		if r.hasStale && r.stale.isKept(c.clock.Now()) && c.resolve(opts).failSafe {
 			v, err = r.stale.value, nil
 		}
 	}

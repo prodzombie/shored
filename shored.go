@@ -63,11 +63,22 @@ type entryConfig struct {
 	failSafe                 bool
 	failSafeMaxDuration      time.Duration
 	failSafeThrottleDuration time.Duration
+	hardTimeout              time.Duration
 }
 
 // WithDuration sets how long the value stays in the cache.
 func WithDuration(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.duration = d }
+}
+
+// ErrFactoryTimeout is returned by GetOrSet when the factory takes longer
+// than the call's hard timeout.
+var ErrFactoryTimeout = errors.New("shored: factory timed out")
+
+// WithHardTimeout makes GetOrSet stop waiting for the factory after d and
+// return ErrFactoryTimeout.
+func WithHardTimeout(d time.Duration) EntryOption {
+	return func(cfg *entryConfig) { cfg.hardTimeout = d }
 }
 
 // WithFailSafe lets GetOrSet fall back to an expired value when the factory fails.
@@ -208,7 +219,7 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 		if c.onJoin != nil {
 			c.onJoin()
 		}
-		return r.wait(ctx)
+		return c.await(ctx, r, c.resolve(opts))
 	}
 	r := &run[V]{done: make(chan struct{}), stale: e, hasStale: found}
 	c.runs[key] = r
@@ -219,7 +230,7 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	// does not stop it: its result is still cached for the next caller.
 	factoryCtx := context.WithoutCancel(ctx)
 	go c.execute(factoryCtx, key, r, factory, opts)
-	return r.wait(ctx)
+	return c.await(ctx, r, c.resolve(opts))
 }
 
 // execute calls factory and finishes r however the factory exits. A panic
@@ -244,14 +255,24 @@ func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory F
 	returned = true
 }
 
-// wait returns the result of r, or the context's error if ctx ends first.
-func (r *run[V]) wait(ctx context.Context) (V, error) {
+// await returns the result of r, or gives up first if ctx ends or the
+// caller's own hard timeout in cfg elapses.
+func (c *Cache[V]) await(ctx context.Context, r *run[V], cfg entryConfig) (V, error) {
+	// A nil channel never delivers, so without a hard timeout that case
+	// of the select can never be chosen.
+	var hardTimeout <-chan time.Time
+	if cfg.hardTimeout > 0 {
+		hardTimeout = c.clock.NewTimer(cfg.hardTimeout).C()
+	}
+
+	var zero V
 	select {
 	case <-r.done:
 		return r.value, r.err
 	case <-ctx.Done():
-		var zero V
 		return zero, ctx.Err()
+	case <-hardTimeout:
+		return zero, ErrFactoryTimeout
 	}
 }
 

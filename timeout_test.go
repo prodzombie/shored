@@ -1,0 +1,48 @@
+package shored_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/prodzombie/shored"
+	"github.com/prodzombie/shored/fakeclock"
+)
+
+// waitForTimers waits until n timers are pending on clock, failing the test
+// instead of hanging if they never appear.
+func waitForTimers(t *testing.T, clock *fakeclock.Clock, n int) {
+	t.Helper()
+	pending := make(chan struct{})
+	go func() {
+		clock.WaitForTimers(n)
+		close(pending)
+	}()
+	receive(t, pending, "the caller to start its timer")
+}
+
+func TestHardTimeoutFailsWithErrFactoryTimeout(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	hardTimeout := 100 * time.Millisecond
+	release := make(chan struct{})
+	defer close(release)
+
+	caller := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet(context.Background(), "answer", func(ctx context.Context) (int, error) {
+			<-release
+			return 42, nil
+		}, shored.WithHardTimeout(hardTimeout))
+		caller <- result{v, err}
+	}()
+	waitForTimers(t, clock, 1)
+
+	clock.Advance(hardTimeout)
+	r := receive(t, caller, "GetOrSet to return after the hard timeout")
+
+	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
+		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	}
+}

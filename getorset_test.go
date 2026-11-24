@@ -881,3 +881,21 @@ func TestZeroTimeoutsMeanNoTimeout(t *testing.T) {
 		t.Fatalf("GetOrSet with zero timeouts: got (%d, %v), want the factory's (7, nil)", r.value, r.err)
 	}
 }
+
+func TestCallerIsReleasedWhenRunLifetimeEnds(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	lifetime := time.Minute
+	g := newGate()
+	defer close(g.release)
+
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithRunLifetime(lifetime))
+	waitForTimers(t, clock, 1)
+
+	clock.Advance(lifetime)
+	r := receive(t, caller, "GetOrSet to return when the run's lifetime ends")
+
+	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
+		t.Fatalf("GetOrSet on a run past its lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	}
+}

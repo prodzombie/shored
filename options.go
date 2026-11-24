@@ -30,6 +30,7 @@ type entryConfig struct {
 	failSafeThrottleDuration time.Duration
 	softTimeout              time.Duration
 	hardTimeout              time.Duration
+	runLifetime              time.Duration
 }
 
 // WithDuration sets how long the value stays in the cache.
@@ -49,6 +50,13 @@ func WithSoftTimeout(d time.Duration) EntryOption {
 // Zero means no hard timeout; a negative d has already expired.
 func WithHardTimeout(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.hardTimeout = d }
+}
+
+// WithRunLifetime limits how long the factory run started by this call can
+// keep its key busy. When d elapses, callers still waiting are released
+// with ErrFactoryTimeout, or their fail-safe fallback.
+func WithRunLifetime(d time.Duration) EntryOption {
+	return func(cfg *entryConfig) { cfg.runLifetime = d }
 }
 
 // WithFailSafe lets GetOrSet fall back to an expired value when the factory fails.

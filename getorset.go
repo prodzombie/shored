@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -39,6 +40,19 @@ type run[V any] struct {
 	// while r runs. r's result then goes to its callers but is not stored,
 	// so the newer write is kept.
 	superseded bool
+
+	// released guards closing done: both the factory finishing and the run's
+	// lifetime ending try to release r, and only the first one counts.
+	released sync.Once
+}
+
+// release records the result every caller waiting on r receives, and wakes
+// them. Only the first call has an effect.
+func (r *run[V]) release(v V, err error) {
+	r.released.Do(func() {
+		r.value, r.err = v, err
+		close(r.done)
+	})
 }
 
 // GetOrSet returns the value stored under key or, on a miss, the value produced by factory.
@@ -64,7 +78,25 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	// does not stop it: its result is still cached for the next caller.
 	factoryCtx := context.WithoutCancel(ctx)
 	go c.execute(factoryCtx, key, r, factory, cfg)
+	if cfg.runLifetime > 0 {
+		c.limitLifetime(r, cfg.runLifetime)
+	}
 	return c.await(ctx, key, r, cfg)
+}
+
+// limitLifetime releases the callers waiting on r with ErrFactoryTimeout if r
+// is still running after d. The timer starts now, before GetOrSet waits.
+func (c *Cache[V]) limitLifetime(r *run[V], d time.Duration) {
+	t := c.clock.NewTimer(d)
+	go func() {
+		select {
+		case <-r.done:
+			t.Stop()
+		case <-t.C():
+			var zero V
+			r.release(zero, ErrFactoryTimeout)
+		}
+	}()
 }
 
 // execute calls factory and finishes r however the factory exits. A panic
@@ -180,7 +212,6 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig
 			e, store = fb, true
 		}
 	}
-	r.value, r.err = v, err
 	c.table.complete(key, r, e, store)
-	close(r.done)
+	r.release(v, err)
 }

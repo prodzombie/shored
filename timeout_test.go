@@ -122,6 +122,46 @@ func TestSoftTimeoutFallbackIsReusedByLaterCallers(t *testing.T) {
 	}
 }
 
+func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	hardTimeout := 100 * time.Millisecond
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	first := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+			close(started)
+			<-release
+			return 42, nil
+		})
+		first <- result{v, err}
+	}()
+	receive(t, started, "the first factory to start")
+
+	joiner := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+			t.Error("joiner's factory called while a run is in progress")
+			return 0, nil
+		}, shored.WithHardTimeout(hardTimeout))
+		joiner <- result{v, err}
+	}()
+	waitForTimers(t, clock, 1)
+
+	clock.Advance(hardTimeout)
+	if r := receive(t, joiner, "the joiner to time out"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
+		t.Fatalf("joiner past its hard timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	}
+
+	close(release)
+	if r := receive(t, first, "the first caller to get the factory's value"); r.err != nil || r.value != 42 {
+		t.Fatalf("first caller without a timeout: got (%d, %v), want (42, nil)", r.value, r.err)
+	}
+}
+
 func TestSoftTimeoutIsIgnoredWithoutFallback(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))

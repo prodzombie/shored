@@ -46,3 +46,34 @@ func TestHardTimeoutFailsWithErrFactoryTimeout(t *testing.T) {
 		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 }
+
+func TestFactoryFinishingAfterHardTimeoutIsCached(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	hardTimeout := 100 * time.Millisecond
+	release := make(chan struct{})
+
+	caller := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+			<-release
+			return 42, nil
+		}, shored.WithHardTimeout(hardTimeout))
+		caller <- result{v, err}
+	}()
+	waitForTimers(t, clock, 1)
+	clock.Advance(hardTimeout)
+	if r := receive(t, caller, "GetOrSet to return after the hard timeout"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
+		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	}
+
+	close(release)
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		t.Error("follow-up factory called: the timed-out factory's value was not cached")
+		return 0, nil
+	})
+	if err != nil || v != 42 {
+		t.Fatalf("follow-up GetOrSet: got (%d, %v), want (42, nil)", v, err)
+	}
+}

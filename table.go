@@ -65,13 +65,14 @@ func (t *table[V]) expire(key string) {
 }
 
 // acquire returns the value for key if it is fresh at now. Otherwise it
-// returns the run in progress for key, or registers a new one, and reports
-// whether it started it.
+// returns the run in progress for key or, if there is none, registers fresh
+// as the new run, reporting whether it started it. fresh is fully set up
+// before any other caller can see it.
 //
 // Checking for a value and joining or starting a run must be one step: a run
 // that finished in between would otherwise go unnoticed and the factory would
 // be called a second time.
-func (t *table[V]) acquire(key string, now time.Time) (value V, hit bool, r *run[V], started bool) {
+func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, hit bool, r *run[V], started bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	e, found := t.entries[key]
@@ -81,9 +82,9 @@ func (t *table[V]) acquire(key string, now time.Time) (value V, hit bool, r *run
 	if r, ok := t.runs[key]; ok {
 		return value, false, r, false
 	}
-	r = &run[V]{done: make(chan struct{}), stale: e, hasStale: found}
-	t.runs[key] = r
-	return value, false, r, true
+	fresh.stale, fresh.hasStale = e, found
+	t.runs[key] = fresh
+	return value, false, fresh, true
 }
 
 // complete ends r, storing e first when store is true and r was not

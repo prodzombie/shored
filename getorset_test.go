@@ -1106,3 +1106,38 @@ func TestNegativeRunLifetimeEndsRunAtOnce(t *testing.T) {
 		t.Fatalf("GetOrSet with a negative lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 }
+
+// cancellableFactory returns a factory that waits for release or for its
+// context to end, reporting the context's error on cancelled when it ends.
+func cancellableFactory(release <-chan struct{}, cancelled chan<- error) shored.Factory[int] {
+	return func(ctx context.Context) (int, error) {
+		select {
+		case <-ctx.Done():
+			cancelled <- ctx.Err()
+			return 0, ctx.Err()
+		case <-release:
+			return 7, nil
+		}
+	}
+}
+
+func TestFactoryIsCancelledWhenOnlyCallerTimesOutWithoutBackgroundCompletion(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	hardTimeout := 100 * time.Millisecond
+	release := make(chan struct{})
+	defer close(release)
+	cancelled := make(chan error, 1)
+
+	caller := getOrSetAsync(context.Background(), c, "answer", cancellableFactory(release, cancelled),
+		shored.WithHardTimeout(hardTimeout), shored.WithoutBackgroundCompletion())
+	waitForTimers(t, clock, 2)
+	clock.Advance(hardTimeout)
+	if r := receive(t, caller, "GetOrSet to time out"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
+		t.Fatalf("GetOrSet past the hard timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	}
+
+	if err := receive(t, cancelled, "the factory's context to be cancelled"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("factory context after its only caller left: got error %v, want %v", err, context.Canceled)
+	}
+}

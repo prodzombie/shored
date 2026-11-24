@@ -49,6 +49,20 @@ type run[V any] struct {
 	// factory starts and stopped by finish before r is released, so no
 	// caller sees it still pending once it has its answer.
 	lifetime Timer
+
+	// cancel cancels the factory's context. noBackgroundCompletion means a
+	// caller that stops waiting cancels it. Both are set before r is
+	// registered, so every caller sees them.
+	cancel                 context.CancelFunc
+	noBackgroundCompletion bool
+}
+
+// leave records that a caller stopped waiting for r before its result. Without
+// background completion, the factory is then cancelled.
+func (r *run[V]) leave() {
+	if r.noBackgroundCompletion {
+		r.cancel()
+	}
 }
 
 // release records the result every caller waiting on r receives, and wakes
@@ -67,7 +81,18 @@ func (r *run[V]) release(v V, err error) {
 // first caller's factory and options are used, and every caller receives its result.
 func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...EntryOption) (V, error) {
 	cfg := c.resolve(opts)
-	v, hit, r, started := c.table.acquire(key, c.clock.Now())
+
+	// The factory runs on its own goroutine, with a context that keeps the
+	// caller's values but not its cancellation, so that a caller giving up
+	// does not stop it: its result is still cached for the next caller.
+	// Only the run itself cancels it: when its lifetime ends, or when its
+	// callers stop waiting without background completion.
+	factoryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	fresh := &run[V]{done: make(chan struct{}), cancel: cancel, noBackgroundCompletion: cfg.noBackgroundCompletion}
+	v, hit, r, started := c.table.acquire(key, c.clock.Now(), fresh)
+	if !started {
+		cancel() // fresh was not used.
+	}
 	if hit {
 		return v, nil
 	}
@@ -78,11 +103,6 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 		return c.await(ctx, key, r, cfg)
 	}
 
-	// The factory runs on its own goroutine, with a context that keeps the
-	// caller's values but not its cancellation, so that a caller giving up
-	// does not stop it: its result is still cached for the next caller.
-	// Only the run itself cancels it, when its lifetime ends.
-	factoryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	// A negative lifetime has already expired: its timer fires at once.
 	if cfg.runLifetime != 0 {
 		r.lifetime = c.clock.NewTimer(cfg.runLifetime)
@@ -194,6 +214,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 	case <-ctx.Done():
 		return zero, ctx.Err()
 	case <-expired:
+		r.leave()
 		// Check again now: the max duration may have passed while waiting.
 		e, ok := r.fallback(c.clock.Now(), cfg)
 		if !ok {

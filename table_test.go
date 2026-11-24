@@ -9,7 +9,7 @@ func TestStoreWhileRunningKeepsValueOfFinishedRun(t *testing.T) {
 	tbl := newTable[int]()
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	_, _, r, started := tbl.acquire("answer", now)
+	_, _, r, started := tbl.acquire("answer", now, &run[int]{done: make(chan struct{})})
 	if !started {
 		t.Fatalf("acquire on an empty table: did not start a run")
 	}

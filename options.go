@@ -39,6 +39,7 @@ type entryConfig struct {
 	softTimeout              time.Duration
 	hardTimeout              time.Duration
 	runLifetime              time.Duration
+	noBackgroundCompletion   bool
 }
 
 // WithDuration sets how long the value stays in the cache.
@@ -67,6 +68,13 @@ func WithHardTimeout(d time.Duration) EntryOption {
 // default. Zero means no limit; a negative d has already expired.
 func WithRunLifetime(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.runLifetime = d }
+}
+
+// WithoutBackgroundCompletion cancels the factory's context once no caller is
+// waiting for the run started by this call, instead of letting the factory
+// finish in the background and cache its result.
+func WithoutBackgroundCompletion() EntryOption {
+	return func(cfg *entryConfig) { cfg.noBackgroundCompletion = true }
 }
 
 // WithFailSafe lets GetOrSet fall back to an expired value when the factory fails.

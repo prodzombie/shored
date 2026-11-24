@@ -77,34 +77,45 @@ func (r *run[V]) release(v V, err error) {
 func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...EntryOption) (V, error) {
 	cfg := c.resolve(opts)
 
-	// The factory runs on its own goroutine, with a context that keeps the
-	// caller's values but not its cancellation, so that a caller giving up
-	// does not stop it: its result is still cached for the next caller.
-	// Only the run itself cancels it: when its lifetime ends, or when its
-	// callers stop waiting without background completion.
-	factoryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	fresh := &run[V]{done: make(chan struct{}), cancel: cancel, noBackgroundCompletion: cfg.noBackgroundCompletion}
+	fresh, factoryCtx := newRun[V](ctx, cfg)
 	v, hit, r, started := c.table.acquire(key, c.clock.Now(), fresh)
 	if !started {
-		cancel() // fresh was not used.
+		fresh.cancel() // fresh was not used.
 	}
 	if hit {
 		return v, nil
 	}
-	if !started {
-		if c.onJoin != nil {
-			c.onJoin()
-		}
-		return c.await(ctx, key, r, cfg)
+	if started {
+		c.start(factoryCtx, key, r, factory, cfg)
+	} else if c.onJoin != nil {
+		c.onJoin()
 	}
+	return c.await(ctx, key, r, cfg)
+}
 
+// newRun returns a run that is ready to be registered, and the context its
+// factory will receive.
+//
+// That context keeps the caller's values but not its cancellation, so that a
+// caller giving up does not stop the factory: its result is still cached for
+// the next caller. Only the run itself cancels it: when its lifetime ends, or
+// when its callers stop waiting without background completion.
+func newRun[V any](ctx context.Context, cfg entryConfig) (*run[V], context.Context) {
+	factoryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	r := &run[V]{done: make(chan struct{}), cancel: cancel, noBackgroundCompletion: cfg.noBackgroundCompletion}
+	return r, factoryCtx
+}
+
+// start launches r, which the table has just registered: it calls factory
+// with ctx on its own goroutine and, if cfg limits the run's lifetime, starts
+// that timer first. It does not wait for the result.
+func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], factory Factory[V], cfg entryConfig) {
 	// A negative lifetime has already expired: its timer fires at once.
 	if cfg.runLifetime != 0 {
 		r.lifetime = c.clock.NewTimer(cfg.runLifetime)
 		go c.endAtLifetime(key, r)
 	}
-	go c.execute(factoryCtx, key, r, factory, cfg)
-	return c.await(ctx, key, r, cfg)
+	go c.execute(ctx, key, r, factory, cfg)
 }
 
 // endAtLifetime ends r if its lifetime fires before r finishes: it cancels

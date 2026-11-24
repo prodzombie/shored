@@ -133,6 +133,10 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 	var zero V
 	select {
 	case <-r.done:
+		// Each caller applies its own fail-safe to a failed run.
+		if r.err != nil && r.hasFallback(c.clock.Now(), cfg) {
+			return r.stale.value, nil
+		}
 		return r.value, r.err
 	case <-ctx.Done():
 		return zero, ctx.Err()
@@ -147,9 +151,10 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 	}
 }
 
-// finish records the result of r, stores the value on success, and releases
-// every caller waiting on r. cfg is the configuration of the caller that
-// started r.
+// finish records the result of r, stores what the caller that started r asked
+// for (the value on success, the fail-safe fallback on failure), and releases
+// every caller waiting on r. cfg is that starting caller's configuration.
+// The factory's error is kept, so each caller can apply its own fail-safe.
 func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig) {
 	var e entry[V]
 	store := err == nil
@@ -159,7 +164,6 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig
 		var zero V
 		v = zero
 		if fb, ok := r.fallback(c.clock.Now(), cfg); ok {
-			v, err = fb.value, nil
 			e, store = fb, true
 		}
 	}

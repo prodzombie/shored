@@ -226,7 +226,7 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 		if c.onJoin != nil {
 			c.onJoin()
 		}
-		return c.await(ctx, r, c.resolve(opts))
+		return c.await(ctx, key, r, c.resolve(opts))
 	}
 	r := &run[V]{done: make(chan struct{}), stale: e, hasStale: found}
 	c.runs[key] = r
@@ -237,7 +237,7 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	// does not stop it: its result is still cached for the next caller.
 	factoryCtx := context.WithoutCancel(ctx)
 	go c.execute(factoryCtx, key, r, factory, opts)
-	return c.await(ctx, r, c.resolve(opts))
+	return c.await(ctx, key, r, c.resolve(opts))
 }
 
 // execute calls factory and finishes r however the factory exits. A panic
@@ -268,9 +268,18 @@ func (r *run[V]) hasFallback(now time.Time, cfg entryConfig) bool {
 	return cfg.failSafe && r.hasStale && r.stale.isKept(now)
 }
 
+// throttled returns r's stale entry treated as fresh for the throttle
+// duration, so a failing or slow source is not called on every request.
+// Its max duration is kept: falling back never extends it.
+func (r *run[V]) throttled(now time.Time, cfg entryConfig) entry[V] {
+	e := r.stale
+	e.expiresAt = now.Add(cfg.failSafeThrottleDuration)
+	return e
+}
+
 // await returns the result of r, or gives up first if ctx ends or one of the
 // caller's own timeouts in cfg elapses.
-func (c *Cache[V]) await(ctx context.Context, r *run[V], cfg entryConfig) (V, error) {
+func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryConfig) (V, error) {
 	// A nil channel never delivers, so a timeout that is not set can never
 	// be chosen by the select. The soft timeout only applies when there is
 	// a fallback to return instead.
@@ -289,6 +298,14 @@ func (c *Cache[V]) await(ctx context.Context, r *run[V], cfg entryConfig) (V, er
 	case <-ctx.Done():
 		return zero, ctx.Err()
 	case <-softTimeout:
+		// Store the fallback only while r is still running: if the factory
+		// finished in the meantime, its fresh value must not be overwritten.
+		e := r.throttled(c.clock.Now(), cfg)
+		c.mu.Lock()
+		if c.runs[key] == r {
+			c.entries[key] = e
+		}
+		c.mu.Unlock()
 		return r.stale.value, nil
 	case <-hardTimeout:
 		return zero, ErrFactoryTimeout
@@ -307,11 +324,8 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, opts []EntryOpt
 		v = zero
 		now := c.clock.Now()
 		if cfg := c.resolve(opts); r.hasFallback(now, cfg) {
-			// Serve the stale value and treat it as fresh for the throttle
-			// duration, so a failing source is not called on every request.
 			v, err = r.stale.value, nil
-			e = r.stale
-			e.expiresAt = now.Add(cfg.failSafeThrottleDuration)
+			e = r.throttled(now, cfg)
 			store = true
 		}
 	}

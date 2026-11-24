@@ -262,13 +262,20 @@ func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory F
 	returned = true
 }
 
+// hasFallback reports whether, at time now and under cfg, r's stale value can
+// stand in for the factory's result.
+func (r *run[V]) hasFallback(now time.Time, cfg entryConfig) bool {
+	return cfg.failSafe && r.hasStale && r.stale.isKept(now)
+}
+
 // await returns the result of r, or gives up first if ctx ends or one of the
 // caller's own timeouts in cfg elapses.
 func (c *Cache[V]) await(ctx context.Context, r *run[V], cfg entryConfig) (V, error) {
 	// A nil channel never delivers, so a timeout that is not set can never
-	// be chosen by the select.
+	// be chosen by the select. The soft timeout only applies when there is
+	// a fallback to return instead.
 	var softTimeout, hardTimeout <-chan time.Time
-	if cfg.softTimeout > 0 {
+	if cfg.softTimeout > 0 && r.hasFallback(c.clock.Now(), cfg) {
 		softTimeout = c.clock.NewTimer(cfg.softTimeout).C()
 	}
 	if cfg.hardTimeout > 0 {
@@ -299,7 +306,7 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, opts []EntryOpt
 		var zero V
 		v = zero
 		now := c.clock.Now()
-		if cfg := c.resolve(opts); cfg.failSafe && r.hasStale && r.stale.isKept(now) {
+		if cfg := c.resolve(opts); r.hasFallback(now, cfg) {
 			// Serve the stale value and treat it as fresh for the throttle
 			// duration, so a failing source is not called on every request.
 			v, err = r.stale.value, nil

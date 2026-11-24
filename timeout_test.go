@@ -80,6 +80,31 @@ func TestSoftTimeoutReturnsFailSafeFallback(t *testing.T) {
 	}
 }
 
+func TestSoftTimeoutIsIgnoredWithoutFallback(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	softTimeout := 100 * time.Millisecond
+	release := make(chan struct{})
+
+	caller := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet(context.Background(), "answer", func(ctx context.Context) (int, error) {
+			<-release
+			return 7, nil
+		}, shored.WithFailSafe(time.Hour, 30*time.Second), shored.WithSoftTimeout(softTimeout), shored.WithHardTimeout(10*softTimeout))
+		caller <- result{v, err}
+	}()
+	waitForTimers(t, clock, 1)
+
+	clock.Advance(softTimeout)
+	close(release)
+	r := receive(t, caller, "GetOrSet to return the factory's value")
+
+	if r.err != nil || r.value != 7 {
+		t.Fatalf("GetOrSet past the soft timeout without a fallback: got (%d, %v), want the factory's (7, nil)", r.value, r.err)
+	}
+}
+
 func TestFactoryFinishingAfterHardTimeoutIsCached(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))

@@ -1092,3 +1092,17 @@ func TestZeroRunLifetimeMeansNoLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestNegativeRunLifetimeEndsRunAtOnce(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	g := newGate()
+	defer close(g.release)
+
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithRunLifetime(-time.Nanosecond))
+	r := receive(t, caller, "GetOrSet to return without the clock advancing")
+
+	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
+		t.Fatalf("GetOrSet with a negative lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	}
+}

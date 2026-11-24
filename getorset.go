@@ -83,7 +83,8 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	// does not stop it: its result is still cached for the next caller.
 	// Only the run itself cancels it, when its lifetime ends.
 	factoryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	if cfg.runLifetime > 0 {
+	// A negative lifetime has already expired: its timer fires at once.
+	if cfg.runLifetime != 0 {
 		r.lifetime = c.clock.NewTimer(cfg.runLifetime)
 		go c.endAtLifetime(key, r, cancel)
 	}

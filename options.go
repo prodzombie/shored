@@ -22,7 +22,8 @@ func WithDefaultDuration(d time.Duration) Option {
 }
 
 // WithDefaultRunLifetime sets how long a factory run can keep its key busy
-// when GetOrSet is given no run lifetime.
+// when GetOrSet is given no run lifetime. It is one minute unless set.
+// Zero means no limit; a negative d has already expired.
 func WithDefaultRunLifetime(d time.Duration) Option {
 	return func(cfg *config) { cfg.defaultRunLifetime = d }
 }
@@ -60,8 +61,10 @@ func WithHardTimeout(d time.Duration) EntryOption {
 }
 
 // WithRunLifetime limits how long the factory run started by this call can
-// keep its key busy. When d elapses, callers still waiting are released
-// with ErrFactoryTimeout, or their fail-safe fallback.
+// keep its key busy. When d elapses, the factory's context is cancelled, the
+// next caller starts a new run, and callers still waiting are released with
+// ErrFactoryTimeout, or their fail-safe fallback. It overrides the cache's
+// default. Zero means no limit; a negative d has already expired.
 func WithRunLifetime(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.runLifetime = d }
 }

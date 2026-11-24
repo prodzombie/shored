@@ -943,3 +943,39 @@ func TestLateResultOfRunPastLifetimeIsDiscarded(t *testing.T) {
 		t.Fatalf("Get after the late result: got hit with value %d, want miss", v)
 	}
 }
+
+func TestStuckRunFinishingLateKeepsNewerRunRegistered(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	joined := make(chan struct{}, 1)
+	shored.OnJoin(c, func() { joined <- struct{}{} })
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	lifetime := time.Minute
+	stuckGate := newGate()
+	newerGate := newGate()
+
+	stuck := getOrSetAsync(ctx, c, "answer", stuckGate.factory(7, nil), shored.WithRunLifetime(lifetime))
+	waitForTimers(t, clock, 1)
+	clock.Advance(lifetime)
+	receive(t, stuck, "the stuck run's caller to be released")
+
+	newer := getOrSetAsync(ctx, c, "answer", newerGate.factory(42, nil))
+	receive(t, newerGate.started, "the newer run's factory to start")
+	close(stuckGate.release)
+	receive(t, finished, "the stuck factory to finish late")
+
+	third := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
+		t.Error("third factory called: the newer run was unregistered")
+		return 0, nil
+	})
+	receive(t, joined, "the third caller to join the newer run")
+	close(newerGate.release)
+
+	for _, r := range []result{receive(t, newer, "the newer run's result"), receive(t, third, "the third caller's result")} {
+		if r.err != nil || r.value != 42 {
+			t.Errorf("GetOrSet on the newer run: got (%d, %v), want (42, nil)", r.value, r.err)
+		}
+	}
+}

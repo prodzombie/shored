@@ -97,7 +97,11 @@ func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) {
 	if store && !r.superseded {
 		t.entries[key] = e
 	}
-	delete(t.runs, key)
+	// A run that was abandoned may finish after a newer run started for the
+	// same key: only remove the registration if it is still r's.
+	if t.runs[key] == r {
+		delete(t.runs, key)
+	}
 }
 
 // abandon unregisters r, if it is still the run in progress for key, so the

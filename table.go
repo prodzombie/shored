@@ -48,7 +48,8 @@ func (t *table[V]) remove(key string) {
 	}
 }
 
-// expire makes the entry for key stale while keeping its fail-safe limit.
+// expire makes the entry for key stale while keeping its fail-safe limit,
+// and supersedes any run in progress for key.
 func (t *table[V]) expire(key string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -57,6 +58,9 @@ func (t *table[V]) expire(key string) {
 		// from now on, even at the instant Expire is called.
 		e.expiresAt = time.Time{}
 		t.entries[key] = e
+	}
+	if r, ok := t.runs[key]; ok {
+		r.superseded = true
 	}
 }
 

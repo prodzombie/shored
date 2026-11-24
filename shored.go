@@ -283,12 +283,18 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 	// A nil channel never delivers, so a timeout that is not set can never
 	// be chosen by the select. The soft timeout only applies when there is
 	// a fallback to return instead.
+	// Each timer is stopped however await returns, so none is left running
+	// once the caller has its answer.
 	var softTimeout, hardTimeout <-chan time.Time
 	if cfg.softTimeout > 0 && r.hasFallback(c.clock.Now(), cfg) {
-		softTimeout = c.clock.NewTimer(cfg.softTimeout).C()
+		t := c.clock.NewTimer(cfg.softTimeout)
+		defer t.Stop()
+		softTimeout = t.C()
 	}
 	if cfg.hardTimeout > 0 {
-		hardTimeout = c.clock.NewTimer(cfg.hardTimeout).C()
+		t := c.clock.NewTimer(cfg.hardTimeout)
+		defer t.Stop()
+		hardTimeout = t.C()
 	}
 
 	var zero V

@@ -122,6 +122,30 @@ func TestSoftTimeoutFallbackIsReusedByLaterCallers(t *testing.T) {
 	}
 }
 
+func TestTimersAreStoppedWhenFactoryAnswersFirst(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	duration := time.Minute
+	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(duration + time.Nanosecond)
+
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 7, nil
+	}, failSafe, shored.WithSoftTimeout(100*time.Millisecond), shored.WithHardTimeout(time.Second))
+	if err != nil || v != 7 {
+		t.Fatalf("GetOrSet with a fast factory: got (%d, %v), want (7, nil)", v, err)
+	}
+
+	if got := clock.Pending(); got != 0 {
+		t.Fatalf("pending timers after GetOrSet returned: got %d, want 0", got)
+	}
+}
+
 func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))

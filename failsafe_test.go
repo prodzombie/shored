@@ -35,6 +35,33 @@ func TestFailSafeServesStaleValueWhenFactoryFails(t *testing.T) {
 	}
 }
 
+func TestExpiredValueIsAFailSafeFallback(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
+
+	if err := c.Set(ctx, "answer", 42, failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	if err := c.Expire(ctx, "answer"); err != nil {
+		t.Fatalf("Expire: unexpected error: %v", err)
+	}
+
+	called := false
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		called = true
+		return 0, errDatabaseDown
+	}, failSafe)
+
+	if !called {
+		t.Errorf("factory not called after Expire, want the value treated as expired")
+	}
+	if err != nil || v != 42 {
+		t.Fatalf("GetOrSet after Expire with failing factory: got (%d, %v), want stale (42, nil)", v, err)
+	}
+}
+
 func TestFailSafeFallbackIsReusedForThrottleDuration(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))

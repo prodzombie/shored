@@ -281,9 +281,18 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
-// Expire makes the value stored under key a miss.
+// Expire makes the value stored under key a miss, while keeping it available
+// as a fail-safe fallback until its max duration ends.
 func (c *Cache[V]) Expire(ctx context.Context, key string) error {
-	return c.Delete(ctx, key)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.entries[key]; ok {
+		// The zero time is before any real time, so the value is stale
+		// from now on, even at the instant Expire is called.
+		e.expiresAt = time.Time{}
+		c.entries[key] = e
+	}
+	return nil
 }
 
 // Get returns the value stored under key and reports whether it was found.

@@ -117,7 +117,7 @@ func (r *run[V]) fallback(now time.Time, cfg entryConfig) (entry[V], bool) {
 // instead, and the hard timeout caps it.
 func (c *Cache[V]) timeout(r *run[V], cfg entryConfig) time.Duration {
 	d := cfg.hardTimeout
-	soft := cfg.softTimeout > 0 && r.hasFallback(c.clock.Now(), cfg)
+	soft := cfg.softTimeout != 0 && r.hasFallback(c.clock.Now(), cfg)
 	if soft && (d <= 0 || cfg.softTimeout < d) {
 		d = cfg.softTimeout
 	}

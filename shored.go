@@ -270,10 +270,14 @@ func (r *run[V]) hasFallback(now time.Time, cfg entryConfig) bool {
 
 // throttled returns r's stale entry treated as fresh for the throttle
 // duration, so a failing or slow source is not called on every request.
-// Its max duration is kept: falling back never extends it.
+// Its max duration is kept and caps the throttle window: falling back never
+// serves the value past it.
 func (r *run[V]) throttled(now time.Time, cfg entryConfig) entry[V] {
 	e := r.stale
 	e.expiresAt = now.Add(cfg.failSafeThrottleDuration)
+	if e.expiresAt.After(e.keepUntil) {
+		e.expiresAt = e.keepUntil
+	}
 	return e
 }
 

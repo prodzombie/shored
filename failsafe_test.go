@@ -139,6 +139,27 @@ func TestFailSafeActivationDoesNotExtendMaxDuration(t *testing.T) {
 	}
 }
 
+func TestThrottleWindowEndsWithMaxDuration(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	maxDuration := time.Hour
+	failSafe := shored.WithFailSafe(maxDuration, 30*time.Second)
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(time.Minute), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(maxDuration - 10*time.Second)
+	if v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe); err != nil || v != 42 {
+		t.Fatalf("GetOrSet activating fail-safe: got (%d, %v), want stale (42, nil)", v, err)
+	}
+
+	clock.Advance(10*time.Second + time.Nanosecond)
+	if v, ok, _ := c.Get(ctx, "answer"); ok {
+		t.Fatalf("Get past the max duration inside the throttle window: got hit with value %d, want miss", v)
+	}
+}
+
 func TestValueIsNotAFallbackAfterFailSafeMaxDuration(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))

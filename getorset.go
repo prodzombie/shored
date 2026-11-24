@@ -207,6 +207,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 		}
 		return r.value, r.err
 	case <-ctx.Done():
+		c.table.leave(key, r)
 		return zero, ctx.Err()
 	case <-expired:
 		c.table.leave(key, r)

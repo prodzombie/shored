@@ -1199,3 +1199,28 @@ func TestNewRunStartsAfterLastCallerLeftWithoutBackgroundCompletion(t *testing.T
 		t.Fatalf("GetOrSet after the last caller left: got (%d, %v), want a new run's (42, nil)", r.value, r.err)
 	}
 }
+
+func TestFactoryIsCancelledWhenOnlyCallerContextEndsWithoutBackgroundCompletion(t *testing.T) {
+	c := shored.New[int]()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	release := make(chan struct{})
+	defer close(release)
+	factoryCtx := make(chan context.Context, 1)
+
+	caller := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
+		factoryCtx <- ctx
+		<-release
+		return 7, nil
+	}, shored.WithoutBackgroundCompletion())
+	fctx := receive(t, factoryCtx, "the factory to start")
+
+	cancel()
+	if r := receive(t, caller, "the caller to return"); !errors.Is(r.err, context.Canceled) {
+		t.Fatalf("GetOrSet after its context ended: got (%d, %v), want error %v", r.value, r.err, context.Canceled)
+	}
+
+	if err := fctx.Err(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("factory context after its only caller's context ended: got error %v, want %v", err, context.Canceled)
+	}
+}

@@ -91,13 +91,14 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 
 // leave records that a caller stopped waiting for r before its result. When
 // the last one leaves a run without background completion, its factory is
-// cancelled.
-func (t *table[V]) leave(r *run[V]) {
+// cancelled and r is abandoned, so the next caller starts a new run.
+func (t *table[V]) leave(key string, r *run[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r.waiters--
 	if r.waiters == 0 && r.noBackgroundCompletion {
 		r.cancel()
+		t.unregister(key, r)
 	}
 }
 
@@ -125,6 +126,11 @@ func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) {
 func (t *table[V]) abandon(key string, r *run[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.unregister(key, r)
+}
+
+// unregister is abandon for a caller that already holds the lock.
+func (t *table[V]) unregister(key string, r *run[V]) {
 	if t.runs[key] == r {
 		delete(t.runs, key)
 	}

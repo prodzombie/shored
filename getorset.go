@@ -209,7 +209,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 	case <-ctx.Done():
 		return zero, ctx.Err()
 	case <-expired:
-		c.table.leave(r)
+		c.table.leave(key, r)
 		// Check again now: the max duration may have passed while waiting.
 		e, ok := r.fallback(c.clock.Now(), cfg)
 		if !ok {

@@ -1176,3 +1176,26 @@ func TestFactoryIsCancelledOnlyWhenLastCallerLeaves(t *testing.T) {
 		t.Fatalf("factory context after the last caller left: got error %v, want %v", err, context.Canceled)
 	}
 }
+
+func TestNewRunStartsAfterLastCallerLeftWithoutBackgroundCompletion(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	hardTimeout := 100 * time.Millisecond
+	g := newGate()
+	defer close(g.release)
+
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil),
+		shored.WithHardTimeout(hardTimeout), shored.WithoutBackgroundCompletion())
+	waitForTimers(t, clock, 2)
+	clock.Advance(hardTimeout)
+	receive(t, caller, "the only caller to time out")
+
+	next := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
+		return 42, nil
+	})
+
+	if r := receive(t, next, "the next caller to get a new run's value"); r.err != nil || r.value != 42 {
+		t.Fatalf("GetOrSet after the last caller left: got (%d, %v), want a new run's (42, nil)", r.value, r.err)
+	}
+}

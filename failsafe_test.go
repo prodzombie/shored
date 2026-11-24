@@ -1,0 +1,36 @@
+package shored_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/prodzombie/shored"
+	"github.com/prodzombie/shored/fakeclock"
+)
+
+var errDatabaseDown = errors.New("database down")
+
+func failingFactory(ctx context.Context) (int, error) {
+	return 0, errDatabaseDown
+}
+
+func TestFailSafeServesStaleValueWhenFactoryFails(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	duration := time.Minute
+	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(duration + time.Nanosecond)
+
+	v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe)
+
+	if err != nil || v != 42 {
+		t.Fatalf("GetOrSet with failing factory: got (%d, %v), want stale (42, nil)", v, err)
+	}
+}

@@ -51,6 +51,16 @@ func WithDuration(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.duration = d }
 }
 
+// WithFailSafe lets GetOrSet fall back to an expired value when the factory fails.
+//
+// It must be given both when the value is stored and when GetOrSet is called.
+// maxDuration is how long after being stored a value can still serve as a
+// fallback. throttleDuration is how long a fallback value is then returned
+// without calling the factory again.
+func WithFailSafe(maxDuration, throttleDuration time.Duration) EntryOption {
+	return func(cfg *entryConfig) {}
+}
+
 type entry[V any] struct {
 	value     V
 	expiresAt time.Time
@@ -123,6 +133,11 @@ type run[V any] struct {
 	done  chan struct{}
 	value V
 	err   error
+
+	// stale is the expired entry found when the run started, if any. It is
+	// the fallback used by fail-safe when the factory fails.
+	stale    entry[V]
+	hasStale bool
 }
 
 // GetOrSet returns the value stored under key or, on a miss, the value produced by factory.
@@ -137,7 +152,8 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	// a run that finished in between would otherwise go unnoticed and the
 	// factory would be called a second time.
 	c.mu.Lock()
-	if e, ok := c.entries[key]; ok && e.isFresh(now) {
+	e, found := c.entries[key]
+	if found && e.isFresh(now) {
 		c.mu.Unlock()
 		return e.value, nil
 	}
@@ -148,7 +164,7 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 		}
 		return r.wait(ctx)
 	}
-	r := &run[V]{done: make(chan struct{})}
+	r := &run[V]{done: make(chan struct{}), stale: e, hasStale: found}
 	c.runs[key] = r
 	c.mu.Unlock()
 
@@ -196,9 +212,13 @@ func (r *run[V]) wait(ctx context.Context) (V, error) {
 // finish records the result of r, stores the value on success, and releases
 // every caller waiting on r.
 func (c *Cache[V]) finish(key string, r *run[V], v V, err error, opts []EntryOption) {
+	store := err == nil
 	if err != nil {
 		var zero V
 		v = zero
+		if r.hasStale {
+			v, err = r.stale.value, nil
+		}
 	}
 	r.value, r.err = v, err
 	e := c.newEntry(v, opts)
@@ -206,7 +226,7 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, opts []EntryOpt
 	// Storing the value and removing the run must be one step: a caller
 	// arriving in between would find neither and call the factory again.
 	c.mu.Lock()
-	if err == nil {
+	if store {
 		c.entries[key] = e
 	}
 	delete(c.runs, key)

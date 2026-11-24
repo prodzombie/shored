@@ -873,3 +873,46 @@ func TestJoinerWithoutFailSafeGetsFactoryError(t *testing.T) {
 		t.Fatalf("joiner without fail-safe: got (%d, %v), want error %v", r.value, r.err, errDatabaseDown)
 	}
 }
+
+func TestJoinerWithFailSafeGetsFallback(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	joined := make(chan struct{}, 1)
+	shored.OnJoin(c, func() { joined <- struct{}{} })
+	duration := time.Minute
+	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(duration + time.Nanosecond)
+
+	starter := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+			close(started)
+			<-release
+			return 0, errDatabaseDown
+		})
+		starter <- result{v, err}
+	}()
+	receive(t, started, "the starter's factory to start")
+
+	joiner := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe)
+		joiner <- result{v, err}
+	}()
+	receive(t, joined, "the joiner to attach to the run")
+	close(release)
+
+	if r := receive(t, starter, "the starter's result"); !errors.Is(r.err, errDatabaseDown) {
+		t.Fatalf("starter without fail-safe: got (%d, %v), want error %v", r.value, r.err, errDatabaseDown)
+	}
+	if r := receive(t, joiner, "the joiner's result"); r.err != nil || r.value != 42 {
+		t.Fatalf("joiner with fail-safe: got (%d, %v), want stale (42, nil)", r.value, r.err)
+	}
+}

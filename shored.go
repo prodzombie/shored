@@ -75,7 +75,8 @@ type entry[V any] struct {
 	expiresAt time.Time
 
 	// keepUntil is the physical limit: until then an expired value can still
-	// serve as a fail-safe fallback. Without fail-safe it equals expiresAt.
+	// serve as a fail-safe fallback. Without fail-safe it is the zero time,
+	// so the value is never a fallback.
 	keepUntil time.Time
 }
 
@@ -125,7 +126,6 @@ func (c *Cache[V]) newEntry(value V, opts []EntryOption) entry[V] {
 		value:     value,
 		expiresAt: now.Add(cfg.duration),
 	}
-	e.keepUntil = e.expiresAt
 	if cfg.failSafe {
 		e.keepUntil = now.Add(cfg.failSafeMaxDuration)
 	}

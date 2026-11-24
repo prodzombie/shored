@@ -62,6 +62,25 @@ func TestExpiredValueIsAFailSafeFallback(t *testing.T) {
 	}
 }
 
+func TestExpiredValueStoredWithoutFailSafeIsNotAFallback(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+
+	if err := c.Set(ctx, "answer", 42); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	if err := c.Expire(ctx, "answer"); err != nil {
+		t.Fatalf("Expire: unexpected error: %v", err)
+	}
+
+	v, err := c.GetOrSet(ctx, "answer", failingFactory, shored.WithFailSafe(time.Hour, 30*time.Second))
+
+	if !errors.Is(err, errDatabaseDown) {
+		t.Fatalf("GetOrSet after expiring a value stored without fail-safe: got (%d, %v), want error %v", v, err, errDatabaseDown)
+	}
+}
+
 func TestFailSafeFallbackIsReusedForThrottleDuration(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))

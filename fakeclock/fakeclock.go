@@ -14,6 +14,9 @@ type Clock struct {
 	mu     sync.Mutex
 	now    time.Time
 	timers []*timer
+
+	// timerAdded wakes WaitForTimers callers whenever a timer is created.
+	timerAdded *sync.Cond
 }
 
 type timer struct {
@@ -39,7 +42,20 @@ func (t *timer) Stop() {
 
 // New returns a clock set to start.
 func New(start time.Time) *Clock {
-	return &Clock{now: start}
+	c := &Clock{now: start}
+	c.timerAdded = sync.NewCond(&c.mu)
+	return c
+}
+
+// WaitForTimers blocks until at least n timers are pending, that is created
+// and neither fired nor stopped. Tests use it to advance the clock only after
+// the code under test has started waiting on a timer.
+func (c *Clock) WaitForTimers(n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for len(c.timers) < n {
+		c.timerAdded.Wait()
+	}
 }
 
 // Now returns the clock's current time.
@@ -55,6 +71,7 @@ func (c *Clock) NewTimer(d time.Duration) shored.Timer {
 	defer c.mu.Unlock()
 	t := &timer{clock: c, deadline: c.now.Add(d), ch: make(chan time.Time, 1)}
 	c.timers = append(c.timers, t)
+	c.timerAdded.Broadcast()
 	return t
 }
 

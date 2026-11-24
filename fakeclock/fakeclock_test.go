@@ -62,6 +62,30 @@ func TestTimerDoesNotFireBeforeDeadline(t *testing.T) {
 	}
 }
 
+func TestWaitForTimersReturnsOnceTimersArePending(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	done := make(chan struct{})
+	go func() {
+		clock.WaitForTimers(1)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		t.Fatalf("WaitForTimers(1) returned before any timer existed")
+	default:
+	}
+
+	clock.NewTimer(time.Second)
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatalf("WaitForTimers(1) did not return after a timer was created")
+	}
+}
+
 func TestStoppedTimerDoesNotFire(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	d := 100 * time.Millisecond

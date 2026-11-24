@@ -47,3 +47,17 @@ func TestTimerFiresWhenClockReachesDeadline(t *testing.T) {
 		t.Fatalf("timer did not fire after advancing exactly %v", d)
 	}
 }
+
+func TestTimerDoesNotFireBeforeDeadline(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	d := 100 * time.Millisecond
+	timer := clock.NewTimer(d)
+
+	clock.Advance(d - time.Nanosecond)
+
+	select {
+	case fired := <-timer.C():
+		t.Fatalf("timer fired at %v, 1ns before its %v deadline", fired, d)
+	default:
+	}
+}

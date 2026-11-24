@@ -38,13 +38,15 @@ func WithDuration(d time.Duration) EntryOption {
 }
 
 // WithSoftTimeout makes GetOrSet stop waiting for the factory after d and
-// return the fail-safe fallback instead.
+// return the fail-safe fallback instead. It applies only when there is a
+// fallback. Zero means no soft timeout; a negative d has already expired.
 func WithSoftTimeout(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.softTimeout = d }
 }
 
 // WithHardTimeout makes GetOrSet stop waiting for the factory after d and
-// return ErrFactoryTimeout.
+// return the fail-safe fallback if there is one, or ErrFactoryTimeout.
+// Zero means no hard timeout; a negative d has already expired.
 func WithHardTimeout(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.hardTimeout = d }
 }

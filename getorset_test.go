@@ -836,3 +836,27 @@ func TestNegativeHardTimeoutWinsOverPositiveSoftTimeout(t *testing.T) {
 		t.Fatalf("GetOrSet with a negative hard and a positive soft timeout: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
 }
+
+func TestZeroTimeoutsMeanNoTimeout(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	duration := time.Minute
+	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
+	g := newGate()
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(duration + time.Nanosecond)
+
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe,
+		shored.WithSoftTimeout(0), shored.WithHardTimeout(0))
+	receive(t, g.started, "the factory to start")
+	close(g.release)
+	r := receive(t, caller, "GetOrSet to return the factory's value")
+
+	if r.err != nil || r.value != 7 {
+		t.Fatalf("GetOrSet with zero timeouts: got (%d, %v), want the factory's (7, nil)", r.value, r.err)
+	}
+}

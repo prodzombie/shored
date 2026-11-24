@@ -101,20 +101,20 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	// A negative lifetime has already expired: its timer fires at once.
 	if cfg.runLifetime != 0 {
 		r.lifetime = c.clock.NewTimer(cfg.runLifetime)
-		go c.endAtLifetime(key, r, cancel)
+		go c.endAtLifetime(key, r)
 	}
-	go c.execute(factoryCtx, cancel, key, r, factory, cfg)
+	go c.execute(factoryCtx, key, r, factory, cfg)
 	return c.await(ctx, key, r, cfg)
 }
 
 // endAtLifetime ends r if its lifetime fires before r finishes: it cancels
 // the factory's context, unregisters r so the next caller starts a new run,
 // then releases the callers waiting on it with ErrFactoryTimeout.
-func (c *Cache[V]) endAtLifetime(key string, r *run[V], cancel context.CancelFunc) {
+func (c *Cache[V]) endAtLifetime(key string, r *run[V]) {
 	select {
 	case <-r.done:
 	case <-r.lifetime.C():
-		cancel()
+		r.cancel()
 		c.table.abandon(key, r)
 		var zero V
 		r.release(zero, ErrFactoryTimeout)
@@ -124,14 +124,14 @@ func (c *Cache[V]) endAtLifetime(key string, r *run[V], cancel context.CancelFun
 // execute calls factory and finishes r however the factory exits. A panic
 // would otherwise crash the program from a goroutine the caller does not own,
 // and leave every waiter blocked.
-func (c *Cache[V]) execute(ctx context.Context, cancel context.CancelFunc, key string, r *run[V], factory Factory[V], cfg entryConfig) {
+func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory Factory[V], cfg entryConfig) {
 	var (
 		v        V
 		err      error
 		returned bool
 	)
 	defer func() {
-		cancel()
+		r.cancel()
 		if p := recover(); p != nil {
 			err = fmt.Errorf("shored: factory panicked: %v", p)
 		} else if !returned {

@@ -1063,3 +1063,32 @@ func TestDefaultRunLifetimeGivenToNewReplacesBuiltInDefault(t *testing.T) {
 		t.Fatalf("GetOrSet on a run past the cache's default lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 }
+
+func TestZeroRunLifetimeMeansNoLimit(t *testing.T) {
+	cases := []struct {
+		name      string
+		cacheOpts []shored.Option
+		callOpts  []shored.EntryOption
+	}{
+		{name: "per call", callOpts: []shored.EntryOption{shored.WithRunLifetime(0)}},
+		{name: "cache default", cacheOpts: []shored.Option{shored.WithDefaultRunLifetime(0)}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+			c := shored.New[int](append([]shored.Option{shored.WithClock(clock)}, tc.cacheOpts...)...)
+			g := newGate()
+
+			caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), tc.callOpts...)
+			receive(t, g.started, "the factory to start")
+			if got := clock.Pending(); got != 0 {
+				t.Errorf("pending timers with a zero lifetime: got %d, want 0", got)
+			}
+			close(g.release)
+
+			if r := receive(t, caller, "GetOrSet to return the factory's value"); r.err != nil || r.value != 7 {
+				t.Fatalf("GetOrSet with a zero lifetime: got (%d, %v), want the factory's (7, nil)", r.value, r.err)
+			}
+		})
+	}
+}

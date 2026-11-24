@@ -17,11 +17,25 @@ type Clock struct {
 }
 
 type timer struct {
+	clock    *Clock
 	deadline time.Time
 	ch       chan time.Time
 }
 
 func (t *timer) C() <-chan time.Time { return t.ch }
+
+// Stop removes the timer from its clock, so no later Advance fires it.
+func (t *timer) Stop() {
+	c := t.clock
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, pending := range c.timers {
+		if pending == t {
+			c.timers = append(c.timers[:i], c.timers[i+1:]...)
+			return
+		}
+	}
+}
 
 // New returns a clock set to start.
 func New(start time.Time) *Clock {
@@ -39,7 +53,7 @@ func (c *Clock) Now() time.Time {
 func (c *Clock) NewTimer(d time.Duration) shored.Timer {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	t := &timer{deadline: c.now.Add(d), ch: make(chan time.Time, 1)}
+	t := &timer{clock: c, deadline: c.now.Add(d), ch: make(chan time.Time, 1)}
 	c.timers = append(c.timers, t)
 	return t
 }

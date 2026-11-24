@@ -61,3 +61,18 @@ func TestTimerDoesNotFireBeforeDeadline(t *testing.T) {
 	default:
 	}
 }
+
+func TestStoppedTimerDoesNotFire(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	d := 100 * time.Millisecond
+	timer := clock.NewTimer(d)
+
+	timer.Stop()
+	clock.Advance(d)
+
+	select {
+	case fired := <-timer.C():
+		t.Fatalf("stopped timer fired at %v", fired)
+	default:
+	}
+}

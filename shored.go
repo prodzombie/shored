@@ -17,9 +17,11 @@ type Clock interface {
 	Now() time.Time
 }
 
-// Timer delivers the time on its channel once its duration has elapsed.
+// Timer delivers the time on its channel once its duration has elapsed,
+// unless it is stopped first.
 type Timer interface {
 	C() <-chan time.Time
+	Stop()
 }
 
 type realClock struct{}

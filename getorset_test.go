@@ -757,7 +757,8 @@ func TestJoinerWithFailSafeGetsFallback(t *testing.T) {
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 	g := newGate()
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe)
+	if err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(duration + time.Nanosecond)
@@ -774,5 +775,19 @@ func TestJoinerWithFailSafeGetsFallback(t *testing.T) {
 	}
 	if r := receive(t, joiner, "the joiner's result"); r.err != nil || r.value != 42 {
 		t.Fatalf("joiner with fail-safe: got (%d, %v), want stale (42, nil)", r.value, r.err)
+	}
+}
+
+func TestNegativeHardTimeoutFailsAtOnce(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	g := newGate()
+	defer close(g.release)
+
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(42, nil), shored.WithHardTimeout(-time.Nanosecond))
+	r := receive(t, caller, "GetOrSet to return without the clock advancing")
+
+	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
+		t.Fatalf("GetOrSet with a negative hard timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 }

@@ -11,6 +11,14 @@ import (
 // than the call's hard timeout.
 var ErrFactoryTimeout = errors.New("shored: factory timed out")
 
+// alreadyExpired is closed, so receiving from it never blocks: it stands in
+// for the timer of a timeout that is negative, and so expired from the start.
+var alreadyExpired = func() <-chan time.Time {
+	ch := make(chan time.Time)
+	close(ch)
+	return ch
+}()
+
 // Factory produces the value for a key that is missing from the cache.
 type Factory[V any] func(ctx context.Context) (V, error)
 
@@ -121,10 +129,14 @@ func (c *Cache[V]) timeout(r *run[V], cfg entryConfig) time.Duration {
 // fail-safe fallback if there is one, and ErrFactoryTimeout otherwise.
 func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryConfig) (V, error) {
 	// A nil channel never delivers, so without a timeout that case of the
-	// select can never be chosen. The timer is stopped however await
-	// returns, so none is left running once the caller has its answer.
+	// select can never be chosen. A negative timeout has already expired.
+	// The timer is stopped however await returns, so none is left running
+	// once the caller has its answer.
 	var expired <-chan time.Time
-	if d := c.timeout(r, cfg); d > 0 {
+	switch d := c.timeout(r, cfg); {
+	case d < 0:
+		expired = alreadyExpired
+	case d > 0:
 		t := c.clock.NewTimer(d)
 		defer t.Stop()
 		expired = t.C()

@@ -16,9 +16,10 @@ const defaultRunLifetime = time.Minute
 // Cache stores values of type V under string keys.
 // It is safe for concurrent use by multiple goroutines.
 type Cache[V any] struct {
-	clock           Clock
-	defaultDuration time.Duration
-	table           *table[V]
+	clock              Clock
+	defaultDuration    time.Duration
+	defaultRunLifetime time.Duration
+	table              *table[V]
 
 	// onJoin, if set, is called when a GetOrSet call attaches to a factory
 	// run that is already in progress. Only tests set it.
@@ -31,14 +32,15 @@ type Cache[V any] struct {
 
 // New returns an empty cache.
 func New[V any](opts ...Option) *Cache[V] {
-	cfg := config{clock: realClock{}, defaultDuration: defaultDuration}
+	cfg := config{clock: realClock{}, defaultDuration: defaultDuration, defaultRunLifetime: defaultRunLifetime}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
 	return &Cache[V]{
-		clock:           cfg.clock,
-		defaultDuration: cfg.defaultDuration,
-		table:           newTable[V](),
+		clock:              cfg.clock,
+		defaultDuration:    cfg.defaultDuration,
+		defaultRunLifetime: cfg.defaultRunLifetime,
+		table:              newTable[V](),
 	}
 }
 

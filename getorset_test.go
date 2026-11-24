@@ -1046,3 +1046,20 @@ func TestRunLifetimeDefaultsToOneMinute(t *testing.T) {
 		t.Fatalf("GetOrSet on a run past the default lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 }
+
+func TestDefaultRunLifetimeGivenToNewReplacesBuiltInDefault(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	lifetime := 30 * time.Second
+	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultRunLifetime(lifetime))
+	g := newGate()
+	defer close(g.release)
+
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil))
+	waitForTimers(t, clock, 1)
+	clock.Advance(lifetime)
+	r := receive(t, caller, "GetOrSet to return when the cache's default lifetime ends")
+
+	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
+		t.Fatalf("GetOrSet on a run past the cache's default lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	}
+}

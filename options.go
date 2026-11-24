@@ -6,8 +6,9 @@ import "time"
 type Option func(*config)
 
 type config struct {
-	clock           Clock
-	defaultDuration time.Duration
+	clock              Clock
+	defaultDuration    time.Duration
+	defaultRunLifetime time.Duration
 }
 
 // WithClock makes the cache read the time from clock instead of the system clock.
@@ -18,6 +19,12 @@ func WithClock(clock Clock) Option {
 // WithDefaultDuration sets how long values stay in the cache when Set is given no duration.
 func WithDefaultDuration(d time.Duration) Option {
 	return func(cfg *config) { cfg.defaultDuration = d }
+}
+
+// WithDefaultRunLifetime sets how long a factory run can keep its key busy
+// when GetOrSet is given no run lifetime.
+func WithDefaultRunLifetime(d time.Duration) Option {
+	return func(cfg *config) { cfg.defaultRunLifetime = d }
 }
 
 // EntryOption configures a single call that stores a value.
@@ -75,7 +82,7 @@ func WithFailSafe(maxDuration, throttleDuration time.Duration) EntryOption {
 
 // resolve applies opts on top of the cache's defaults.
 func (c *Cache[V]) resolve(opts []EntryOption) entryConfig {
-	cfg := entryConfig{duration: c.defaultDuration, runLifetime: defaultRunLifetime}
+	cfg := entryConfig{duration: c.defaultDuration, runLifetime: c.defaultRunLifetime}
 	for _, opt := range opts {
 		opt(&cfg)
 	}

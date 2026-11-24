@@ -281,24 +281,30 @@ func (r *run[V]) throttled(now time.Time, cfg entryConfig) entry[V] {
 	return e
 }
 
-// await returns the result of r, or gives up first if ctx ends or one of the
-// caller's own timeouts in cfg elapses.
-func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryConfig) (V, error) {
-	// A nil channel never delivers, so a timeout that is not set can never
-	// be chosen by the select. The soft timeout only applies when there is
-	// a fallback to return instead.
-	// Each timer is stopped however await returns, so none is left running
-	// once the caller has its answer.
-	var softTimeout, hardTimeout <-chan time.Time
-	if cfg.softTimeout > 0 && r.hasFallback(c.clock.Now(), cfg) {
-		t := c.clock.NewTimer(cfg.softTimeout)
-		defer t.Stop()
-		softTimeout = t.C()
+// timeout returns how long a caller waits for r under cfg, or zero for no
+// limit. The soft timeout applies only when there is a fallback to return
+// instead, and the hard timeout caps it.
+func (c *Cache[V]) timeout(r *run[V], cfg entryConfig) time.Duration {
+	d := cfg.hardTimeout
+	soft := cfg.softTimeout > 0 && r.hasFallback(c.clock.Now(), cfg)
+	if soft && (d <= 0 || cfg.softTimeout < d) {
+		d = cfg.softTimeout
 	}
-	if cfg.hardTimeout > 0 {
-		t := c.clock.NewTimer(cfg.hardTimeout)
+	return d
+}
+
+// await returns the result of r, or gives up first if ctx ends or the
+// caller's own timeout in cfg elapses. On a timeout the caller gets the
+// fail-safe fallback if there is one, and ErrFactoryTimeout otherwise.
+func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryConfig) (V, error) {
+	// A nil channel never delivers, so without a timeout that case of the
+	// select can never be chosen. The timer is stopped however await
+	// returns, so none is left running once the caller has its answer.
+	var expired <-chan time.Time
+	if d := c.timeout(r, cfg); d > 0 {
+		t := c.clock.NewTimer(d)
 		defer t.Stop()
-		hardTimeout = t.C()
+		expired = t.C()
 	}
 
 	var zero V
@@ -307,18 +313,21 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 		return r.value, r.err
 	case <-ctx.Done():
 		return zero, ctx.Err()
-	case <-softTimeout:
+	case <-expired:
+		// Check again now: the max duration may have passed while waiting.
+		now := c.clock.Now()
+		if !r.hasFallback(now, cfg) {
+			return zero, ErrFactoryTimeout
+		}
 		// Store the fallback only while r is still running: if the factory
 		// finished in the meantime, its fresh value must not be overwritten.
-		e := r.throttled(c.clock.Now(), cfg)
+		e := r.throttled(now, cfg)
 		c.mu.Lock()
 		if c.runs[key] == r {
 			c.entries[key] = e
 		}
 		c.mu.Unlock()
 		return r.stale.value, nil
-	case <-hardTimeout:
-		return zero, ErrFactoryTimeout
 	}
 }
 

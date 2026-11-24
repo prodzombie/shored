@@ -921,3 +921,25 @@ func TestNewRunStartsAfterStuckRunLifetimeEnds(t *testing.T) {
 		t.Fatalf("GetOrSet after the stuck run's lifetime: got (%d, %v), want a new run's (42, nil)", v, err)
 	}
 }
+
+func TestLateResultOfRunPastLifetimeIsDiscarded(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	lifetime := time.Minute
+	g := newGate()
+
+	stuck := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), shored.WithRunLifetime(lifetime))
+	waitForTimers(t, clock, 1)
+	clock.Advance(lifetime)
+	receive(t, stuck, "the stuck run's caller to be released")
+
+	close(g.release)
+	receive(t, finished, "the stuck factory to finish late")
+
+	if v, ok, _ := c.Get(ctx, "answer"); ok {
+		t.Fatalf("Get after the late result: got hit with value %d, want miss", v)
+	}
+}

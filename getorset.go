@@ -216,4 +216,7 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig
 	}
 	c.table.complete(key, r, e, store)
 	r.release(v, err)
+	if c.onFinish != nil {
+		c.onFinish()
+	}
 }

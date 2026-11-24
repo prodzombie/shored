@@ -19,6 +19,10 @@ type Cache[V any] struct {
 	// onJoin, if set, is called when a GetOrSet call attaches to a factory
 	// run that is already in progress. Only tests set it.
 	onJoin func()
+
+	// onFinish, if set, is called when a factory run has finished, after its
+	// result was stored or discarded. Only tests set it.
+	onFinish func()
 }
 
 // New returns an empty cache.

@@ -101,13 +101,15 @@ func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) {
 }
 
 // abandon unregisters r, if it is still the run in progress for key, so the
-// next caller starts a new run instead of joining it.
+// next caller starts a new run instead of joining it. r is superseded, so its
+// late result, if it ever comes, is not stored.
 func (t *table[V]) abandon(key string, r *run[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.runs[key] == r {
 		delete(t.runs, key)
 	}
+	r.superseded = true
 }
 
 // storeWhileRunning stores e only while r is still the run in progress for

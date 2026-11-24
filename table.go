@@ -101,11 +101,12 @@ func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) {
 }
 
 // storeWhileRunning stores e only while r is still the run in progress for
-// key: if r finished in the meantime, its fresh value must not be overwritten.
+// key and was not superseded: neither r's fresh value, if it finished in the
+// meantime, nor a newer write may be overwritten.
 func (t *table[V]) storeWhileRunning(key string, r *run[V], e entry[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.runs[key] == r {
+	if t.runs[key] == r && !r.superseded {
 		t.entries[key] = e
 	}
 }

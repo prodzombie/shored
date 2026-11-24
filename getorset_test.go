@@ -792,3 +792,41 @@ func TestExpireDuringRunIsNotUndone(t *testing.T) {
 		t.Fatalf("Get after the run finished: got hit with value %d, want miss", v)
 	}
 }
+
+func TestSetDuringRunIsNotOverwrittenBySoftTimeoutFallback(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	duration := time.Minute
+	softTimeout := 100 * time.Millisecond
+	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
+	release := make(chan struct{})
+	defer close(release)
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(duration + time.Nanosecond)
+
+	caller := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+			<-release
+			return 7, nil
+		}, failSafe, shored.WithSoftTimeout(softTimeout))
+		caller <- result{v, err}
+	}()
+	waitForTimers(t, clock, 1)
+
+	if err := c.Set(ctx, "answer", 99); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(softTimeout)
+
+	if r := receive(t, caller, "GetOrSet to return after the soft timeout"); r.err != nil || r.value != 42 {
+		t.Fatalf("GetOrSet past the soft timeout: got (%d, %v), want its fallback (42, nil)", r.value, r.err)
+	}
+	if v, ok, _ := c.Get(ctx, "answer"); !ok || v != 99 {
+		t.Fatalf("Get after the soft timeout: got (%d, %t), want the newer (99, true)", v, ok)
+	}
+}

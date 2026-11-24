@@ -93,17 +93,21 @@ func (r *run[V]) hasFallback(now time.Time, cfg entryConfig) bool {
 	return cfg.failSafe && r.hasStale && r.stale.isKept(now)
 }
 
-// throttled returns r's stale entry treated as fresh for the throttle
-// duration, so a failing or slow source is not called on every request.
-// Its max duration is kept and caps the throttle window: falling back never
-// serves the value past it.
-func (r *run[V]) throttled(now time.Time, cfg entryConfig) entry[V] {
+// fallback returns the entry to store and serve in place of the factory's
+// result, and reports whether there is one. It is r's stale entry, fresh
+// again for the throttle duration so a failing or slow source is not called
+// on every request. Its max duration is kept and caps the throttle window:
+// falling back never serves the value past it.
+func (r *run[V]) fallback(now time.Time, cfg entryConfig) (entry[V], bool) {
+	if !r.hasFallback(now, cfg) {
+		return entry[V]{}, false
+	}
 	e := r.stale
 	e.expiresAt = now.Add(cfg.failSafeThrottleDuration)
 	if e.expiresAt.After(e.keepUntil) {
 		e.expiresAt = e.keepUntil
 	}
-	return e
+	return e, true
 }
 
 // timeout returns how long a caller waits for r under cfg, or zero for no
@@ -140,19 +144,18 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 		return zero, ctx.Err()
 	case <-expired:
 		// Check again now: the max duration may have passed while waiting.
-		now := c.clock.Now()
-		if !r.hasFallback(now, cfg) {
+		e, ok := r.fallback(c.clock.Now(), cfg)
+		if !ok {
 			return zero, ErrFactoryTimeout
 		}
 		// Store the fallback only while r is still running: if the factory
 		// finished in the meantime, its fresh value must not be overwritten.
-		e := r.throttled(now, cfg)
 		c.mu.Lock()
 		if c.runs[key] == r {
 			c.entries[key] = e
 		}
 		c.mu.Unlock()
-		return r.stale.value, nil
+		return e.value, nil
 	}
 }
 
@@ -167,11 +170,9 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig
 	} else {
 		var zero V
 		v = zero
-		now := c.clock.Now()
-		if r.hasFallback(now, cfg) {
-			v, err = r.stale.value, nil
-			e = r.throttled(now, cfg)
-			store = true
+		if fb, ok := r.fallback(c.clock.Now(), cfg); ok {
+			v, err = fb.value, nil
+			e, store = fb, true
 		}
 	}
 	r.value, r.err = v, err

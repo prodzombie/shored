@@ -44,6 +44,11 @@ type run[V any] struct {
 	// released guards closing done: both the factory finishing and the run's
 	// lifetime ending try to release r, and only the first one counts.
 	released sync.Once
+
+	// lifetime, if set, ends r when it fires. It is created before the
+	// factory starts and stopped by finish before r is released, so no
+	// caller sees it still pending once it has its answer.
+	lifetime Timer
 }
 
 // release records the result every caller waiting on r receives, and wakes
@@ -78,30 +83,26 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	// does not stop it: its result is still cached for the next caller.
 	// Only the run itself cancels it, when its lifetime ends.
 	factoryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	go c.execute(factoryCtx, cancel, key, r, factory, cfg)
 	if cfg.runLifetime > 0 {
-		c.limitLifetime(key, r, cancel, cfg.runLifetime)
+		r.lifetime = c.clock.NewTimer(cfg.runLifetime)
+		go c.endAtLifetime(key, r, cancel)
 	}
+	go c.execute(factoryCtx, cancel, key, r, factory, cfg)
 	return c.await(ctx, key, r, cfg)
 }
 
-// limitLifetime ends r if it is still running after d: it cancels the
-// factory's context, unregisters r so the next caller starts a new run, then
-// releases the callers waiting on it with ErrFactoryTimeout. The timer
-// starts now, before GetOrSet waits.
-func (c *Cache[V]) limitLifetime(key string, r *run[V], cancel context.CancelFunc, d time.Duration) {
-	t := c.clock.NewTimer(d)
-	go func() {
-		select {
-		case <-r.done:
-			t.Stop()
-		case <-t.C():
-			cancel()
-			c.table.abandon(key, r)
-			var zero V
-			r.release(zero, ErrFactoryTimeout)
-		}
-	}()
+// endAtLifetime ends r if its lifetime fires before r finishes: it cancels
+// the factory's context, unregisters r so the next caller starts a new run,
+// then releases the callers waiting on it with ErrFactoryTimeout.
+func (c *Cache[V]) endAtLifetime(key string, r *run[V], cancel context.CancelFunc) {
+	select {
+	case <-r.done:
+	case <-r.lifetime.C():
+		cancel()
+		c.table.abandon(key, r)
+		var zero V
+		r.release(zero, ErrFactoryTimeout)
+	}
 }
 
 // execute calls factory and finishes r however the factory exits. A panic
@@ -219,6 +220,9 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig
 		}
 	}
 	c.table.complete(key, r, e, store)
+	if r.lifetime != nil {
+		r.lifetime.Stop()
+	}
 	r.release(v, err)
 	if c.onFinish != nil {
 		c.onFinish()

@@ -9,6 +9,10 @@ import (
 // defaultDuration is how long a value stays in the cache when no duration is given.
 const defaultDuration = 30 * time.Second
 
+// defaultRunLifetime is how long a factory run can keep its key busy when no
+// lifetime is given.
+const defaultRunLifetime = time.Minute
+
 // Cache stores values of type V under string keys.
 // It is safe for concurrent use by multiple goroutines.
 type Cache[V any] struct {

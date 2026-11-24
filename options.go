@@ -75,7 +75,7 @@ func WithFailSafe(maxDuration, throttleDuration time.Duration) EntryOption {
 
 // resolve applies opts on top of the cache's defaults.
 func (c *Cache[V]) resolve(opts []EntryOption) entryConfig {
-	cfg := entryConfig{duration: c.defaultDuration}
+	cfg := entryConfig{duration: c.defaultDuration, runLifetime: defaultRunLifetime}
 	for _, opt := range opts {
 		opt(&cfg)
 	}

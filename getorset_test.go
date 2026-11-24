@@ -451,7 +451,7 @@ func TestHardTimeoutFailsWithErrFactoryTimeout(t *testing.T) {
 	defer close(g.release)
 
 	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(42, nil), shored.WithHardTimeout(hardTimeout))
-	waitForTimers(t, clock, 1)
+	waitForTimers(t, clock, 2)
 
 	clock.Advance(hardTimeout)
 	r := receive(t, caller, "GetOrSet to return after the hard timeout")
@@ -477,7 +477,7 @@ func TestSoftTimeoutReturnsFailSafeFallback(t *testing.T) {
 	clock.Advance(duration + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithSoftTimeout(softTimeout))
-	waitForTimers(t, clock, 1)
+	waitForTimers(t, clock, 2)
 
 	clock.Advance(softTimeout)
 	r := receive(t, caller, "GetOrSet to return after the soft timeout")
@@ -503,7 +503,7 @@ func TestSoftTimeoutFallbackIsReusedByLaterCallers(t *testing.T) {
 	clock.Advance(duration + time.Nanosecond)
 
 	first := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithSoftTimeout(softTimeout))
-	waitForTimers(t, clock, 1)
+	waitForTimers(t, clock, 2)
 	clock.Advance(softTimeout)
 	if r := receive(t, first, "GetOrSet to return after the soft timeout"); r.err != nil || r.value != 42 {
 		t.Fatalf("GetOrSet past the soft timeout: got (%d, %v), want stale (42, nil)", r.value, r.err)
@@ -556,7 +556,7 @@ func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
 		t.Error("joiner's factory called while a run is in progress")
 		return 0, nil
 	}, shored.WithHardTimeout(hardTimeout))
-	waitForTimers(t, clock, 1)
+	waitForTimers(t, clock, 2)
 
 	clock.Advance(hardTimeout)
 	if r := receive(t, joiner, "the joiner to time out"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
@@ -576,7 +576,7 @@ func TestSoftTimeoutIsIgnoredWithoutFallback(t *testing.T) {
 	g := newGate()
 
 	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithFailSafe(time.Hour, 30*time.Second), shored.WithSoftTimeout(softTimeout), shored.WithHardTimeout(10*softTimeout))
-	waitForTimers(t, clock, 1)
+	waitForTimers(t, clock, 2)
 
 	clock.Advance(softTimeout)
 	close(g.release)
@@ -603,7 +603,7 @@ func TestHardTimeoutReturnsFailSafeFallback(t *testing.T) {
 	clock.Advance(duration + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithHardTimeout(hardTimeout))
-	waitForTimers(t, clock, 1)
+	waitForTimers(t, clock, 2)
 
 	clock.Advance(hardTimeout)
 	r := receive(t, caller, "GetOrSet to return after the hard timeout")
@@ -621,7 +621,7 @@ func TestFactoryFinishingAfterHardTimeoutIsCached(t *testing.T) {
 	g := newGate()
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(42, nil), shored.WithHardTimeout(hardTimeout))
-	waitForTimers(t, clock, 1)
+	waitForTimers(t, clock, 2)
 	clock.Advance(hardTimeout)
 	if r := receive(t, caller, "GetOrSet to return after the hard timeout"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
 		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
@@ -723,7 +723,7 @@ func TestSetDuringRunIsNotOverwrittenBySoftTimeoutFallback(t *testing.T) {
 	clock.Advance(duration + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithSoftTimeout(softTimeout))
-	waitForTimers(t, clock, 1)
+	waitForTimers(t, clock, 2)
 
 	if err := c.Set(ctx, "answer", 99); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
@@ -1028,5 +1028,21 @@ func TestRunLifetimeEndReturnsFailSafeFallback(t *testing.T) {
 
 	if r.err != nil || r.value != 42 {
 		t.Fatalf("GetOrSet with fail-safe past the run's lifetime: got (%d, %v), want stale (42, nil)", r.value, r.err)
+	}
+}
+
+func TestRunLifetimeDefaultsToOneMinute(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	g := newGate()
+	defer close(g.release)
+
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil))
+	waitForTimers(t, clock, 1)
+	clock.Advance(time.Minute)
+	r := receive(t, caller, "GetOrSet to return when the default lifetime ends")
+
+	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
+		t.Fatalf("GetOrSet on a run past the default lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 }

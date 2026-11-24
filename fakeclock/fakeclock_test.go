@@ -5,8 +5,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prodzombie/shored"
 	"github.com/prodzombie/shored/fakeclock"
 )
+
+func TestClockProvidesTimersThroughShoredInterface(t *testing.T) {
+	var clock shored.Clock = fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	if timer := clock.NewTimer(time.Second); timer == nil {
+		t.Fatalf("NewTimer through shored.Clock: got nil timer")
+	}
+}
 
 func TestConcurrentNowAndAdvanceAreSafe(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

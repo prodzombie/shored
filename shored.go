@@ -12,9 +12,10 @@ import (
 // defaultDuration is how long a value stays in the cache when no duration is given.
 const defaultDuration = 30 * time.Second
 
-// Clock tells the cache the current time.
+// Clock tells the cache the current time and measures durations with timers.
 type Clock interface {
 	Now() time.Time
+	NewTimer(d time.Duration) Timer
 }
 
 // Timer delivers the time on its channel once its duration has elapsed,
@@ -27,6 +28,14 @@ type Timer interface {
 type realClock struct{}
 
 func (realClock) Now() time.Time { return time.Now() }
+
+func (realClock) NewTimer(d time.Duration) Timer { return realTimer{time.NewTimer(d)} }
+
+// realTimer adapts time.Timer, whose channel is a field, to the Timer interface.
+type realTimer struct{ t *time.Timer }
+
+func (r realTimer) C() <-chan time.Time { return r.t.C }
+func (r realTimer) Stop()               { r.t.Stop() }
 
 // Option configures a Cache.
 type Option func(*config)

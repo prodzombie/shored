@@ -3,6 +3,7 @@ package shored_test
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -158,6 +159,26 @@ func TestPanickingFactoryReturnsErrorAndNextCallRetries(t *testing.T) {
 	})
 	if err != nil || v != 42 {
 		t.Fatalf("GetOrSet after panic: got (%d, %v), want (42, nil)", v, err)
+	}
+}
+
+func TestFactoryExitingWithoutReturningIsAFailure(t *testing.T) {
+	ctx := context.Background()
+	c := shored.New[int]()
+
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		runtime.Goexit()
+		return 7, nil
+	})
+	if err == nil {
+		t.Fatalf("GetOrSet with a factory that called Goexit: got (%d, nil), want an error", v)
+	}
+
+	v, err = c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 42, nil
+	})
+	if err != nil || v != 42 {
+		t.Fatalf("GetOrSet after Goexit: got (%d, %v), want (42, nil)", v, err)
 	}
 }
 

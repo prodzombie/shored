@@ -112,13 +112,14 @@ func (r *run[V]) fallback(now time.Time, cfg entryConfig) (entry[V], bool) {
 	return e, true
 }
 
-// timeout returns how long a caller waits for r under cfg, or zero for no
-// limit. The soft timeout applies only when there is a fallback to return
+// timeout returns how long a caller waits for r under cfg: zero for no limit,
+// negative for a timeout that has already expired. A timeout of zero is
+// unset. The soft timeout applies only when there is a fallback to return
 // instead, and the hard timeout caps it.
 func (c *Cache[V]) timeout(r *run[V], cfg entryConfig) time.Duration {
 	d := cfg.hardTimeout
 	soft := cfg.softTimeout != 0 && r.hasFallback(c.clock.Now(), cfg)
-	if soft && (d <= 0 || cfg.softTimeout < d) {
+	if soft && (d == 0 || cfg.softTimeout < d) {
 		d = cfg.softTimeout
 	}
 	return d

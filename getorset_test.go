@@ -813,3 +813,26 @@ func TestNegativeSoftTimeoutReturnsFallbackAtOnce(t *testing.T) {
 		t.Fatalf("GetOrSet with a negative soft timeout: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
 }
+
+func TestNegativeHardTimeoutWinsOverPositiveSoftTimeout(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	duration := time.Minute
+	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
+	g := newGate()
+	defer close(g.release)
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(duration + time.Nanosecond)
+
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe,
+		shored.WithSoftTimeout(100*time.Millisecond), shored.WithHardTimeout(-time.Nanosecond))
+	r := receive(t, caller, "GetOrSet to return without the clock advancing")
+
+	if r.err != nil || r.value != 42 {
+		t.Fatalf("GetOrSet with a negative hard and a positive soft timeout: got (%d, %v), want stale (42, nil)", r.value, r.err)
+	}
+}

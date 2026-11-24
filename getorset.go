@@ -35,27 +35,16 @@ type run[V any] struct {
 // first caller's factory and options are used, and every caller receives its result.
 func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...EntryOption) (V, error) {
 	cfg := c.resolve(opts)
-	now := c.clock.Now()
-
-	// Checking for a value and joining or starting a run must be one step:
-	// a run that finished in between would otherwise go unnoticed and the
-	// factory would be called a second time.
-	c.mu.Lock()
-	e, found := c.entries[key]
-	if found && e.isFresh(now) {
-		c.mu.Unlock()
-		return e.value, nil
+	v, hit, r, started := c.table.acquire(key, c.clock.Now())
+	if hit {
+		return v, nil
 	}
-	if r, ok := c.runs[key]; ok {
-		c.mu.Unlock()
+	if !started {
 		if c.onJoin != nil {
 			c.onJoin()
 		}
 		return c.await(ctx, key, r, cfg)
 	}
-	r := &run[V]{done: make(chan struct{}), stale: e, hasStale: found}
-	c.runs[key] = r
-	c.mu.Unlock()
 
 	// The factory runs on its own goroutine, with a context that keeps the
 	// caller's values but not its cancellation, so that a caller giving up
@@ -148,13 +137,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 		if !ok {
 			return zero, ErrFactoryTimeout
 		}
-		// Store the fallback only while r is still running: if the factory
-		// finished in the meantime, its fresh value must not be overwritten.
-		c.mu.Lock()
-		if c.runs[key] == r {
-			c.entries[key] = e
-		}
-		c.mu.Unlock()
+		c.table.storeWhileRunning(key, r, e)
 		return e.value, nil
 	}
 }
@@ -176,15 +159,6 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig
 		}
 	}
 	r.value, r.err = v, err
-
-	// Storing the value and removing the run must be one step: a caller
-	// arriving in between would find neither and call the factory again.
-	c.mu.Lock()
-	if store {
-		c.entries[key] = e
-	}
-	delete(c.runs, key)
-	c.mu.Unlock()
-
+	c.table.complete(key, r, e, store)
 	close(r.done)
 }

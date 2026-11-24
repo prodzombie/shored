@@ -1,0 +1,98 @@
+package shored
+
+import (
+	"sync"
+	"time"
+)
+
+// table holds the cache's entries and its factory runs in progress behind one
+// lock. Every step that must see both maps at once is a single method, so
+// each such step is atomic by construction.
+type table[V any] struct {
+	mu      sync.RWMutex
+	entries map[string]entry[V]
+	runs    map[string]*run[V]
+}
+
+func newTable[V any]() *table[V] {
+	return &table[V]{
+		entries: make(map[string]entry[V]),
+		runs:    make(map[string]*run[V]),
+	}
+}
+
+func (t *table[V]) get(key string) (entry[V], bool) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	e, ok := t.entries[key]
+	return e, ok
+}
+
+func (t *table[V]) set(key string, e entry[V]) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.entries[key] = e
+}
+
+func (t *table[V]) remove(key string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.entries, key)
+}
+
+// expire makes the entry for key stale while keeping its fail-safe limit.
+func (t *table[V]) expire(key string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if e, ok := t.entries[key]; ok {
+		// The zero time is before any real time, so the value is stale
+		// from now on, even at the instant Expire is called.
+		e.expiresAt = time.Time{}
+		t.entries[key] = e
+	}
+}
+
+// acquire returns the value for key if it is fresh at now. Otherwise it
+// returns the run in progress for key, or registers a new one, and reports
+// whether it started it.
+//
+// Checking for a value and joining or starting a run must be one step: a run
+// that finished in between would otherwise go unnoticed and the factory would
+// be called a second time.
+func (t *table[V]) acquire(key string, now time.Time) (value V, hit bool, r *run[V], started bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e, found := t.entries[key]
+	if found && e.isFresh(now) {
+		return e.value, true, nil, false
+	}
+	if r, ok := t.runs[key]; ok {
+		return value, false, r, false
+	}
+	r = &run[V]{done: make(chan struct{}), stale: e, hasStale: found}
+	t.runs[key] = r
+	return value, false, r, true
+}
+
+// complete ends r, storing e first when store is true.
+//
+// Storing the value and removing the run must be one step: a caller arriving
+// in between would find neither and call the factory again.
+func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if store {
+		t.entries[key] = e
+	}
+	delete(t.runs, key)
+}
+
+// storeWhileRunning stores e only while r is still the run in progress for
+// key: if r finished in the meantime, its fresh value must not be overwritten.
+func (t *table[V]) storeWhileRunning(key string, r *run[V], e entry[V]) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.runs[key] == r {
+		t.entries[key] = e
+	}
+}

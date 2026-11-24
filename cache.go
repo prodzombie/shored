@@ -3,7 +3,6 @@ package shored
 
 import (
 	"context"
-	"sync"
 	"time"
 )
 
@@ -15,10 +14,7 @@ const defaultDuration = 30 * time.Second
 type Cache[V any] struct {
 	clock           Clock
 	defaultDuration time.Duration
-
-	mu      sync.RWMutex
-	entries map[string]entry[V]
-	runs    map[string]*run[V]
+	table           *table[V]
 
 	// onJoin, if set, is called when a GetOrSet call attaches to a factory
 	// run that is already in progress. Only tests set it.
@@ -34,50 +30,33 @@ func New[V any](opts ...Option) *Cache[V] {
 	return &Cache[V]{
 		clock:           cfg.clock,
 		defaultDuration: cfg.defaultDuration,
-		entries:         make(map[string]entry[V]),
-		runs:            make(map[string]*run[V]),
+		table:           newTable[V](),
 	}
 }
 
 // Set stores value under key, replacing any previous value.
 func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...EntryOption) error {
-	e := c.newEntry(value, c.resolve(opts))
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.entries[key] = e
+	c.table.set(key, c.newEntry(value, c.resolve(opts)))
 	return nil
 }
 
 // Delete removes the value stored under key. Deleting a missing key does nothing.
 func (c *Cache[V]) Delete(ctx context.Context, key string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.entries, key)
+	c.table.remove(key)
 	return nil
 }
 
 // Expire makes the value stored under key a miss, while keeping it available
 // as a fail-safe fallback until its max duration ends.
 func (c *Cache[V]) Expire(ctx context.Context, key string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if e, ok := c.entries[key]; ok {
-		// The zero time is before any real time, so the value is stale
-		// from now on, even at the instant Expire is called.
-		e.expiresAt = time.Time{}
-		c.entries[key] = e
-	}
+	c.table.expire(key)
 	return nil
 }
 
 // Get returns the value stored under key and reports whether it was found.
 // A value is found until the instant its duration ends, inclusive.
 func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
-	c.mu.RLock()
-	e, ok := c.entries[key]
-	c.mu.RUnlock()
-
+	e, ok := c.table.get(key)
 	if !ok || !e.isFresh(c.clock.Now()) {
 		var zero V
 		return zero, false, nil

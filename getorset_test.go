@@ -117,26 +117,18 @@ func TestConcurrentMissesShareOneFactoryRun(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 
-	first := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			calls.Add(1)
-			close(started)
-			<-release
-			return 42, nil
-		})
-		first <- result{v, err}
-	}()
+	first := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
+		calls.Add(1)
+		close(started)
+		<-release
+		return 42, nil
+	})
 	receive(t, started, "the first factory to start")
 
-	second := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			calls.Add(1)
-			return 0, nil
-		})
-		second <- result{v, err}
-	}()
+	second := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
+		calls.Add(1)
+		return 0, nil
+	})
 	receive(t, joined, "the second caller to join the running factory")
 	close(release)
 
@@ -184,16 +176,12 @@ func TestFactoryContextKeepsCallerValuesButNotCancellation(t *testing.T) {
 	release := make(chan struct{})
 	observed := make(chan observation, 1)
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			close(started)
-			<-release
-			observed <- observation{err: ctx.Err(), traceID: ctx.Value(traceIDKey{})}
-			return 42, nil
-		})
-		caller <- result{v, err}
-	}()
+	caller := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
+		close(started)
+		<-release
+		observed <- observation{err: ctx.Err(), traceID: ctx.Value(traceIDKey{})}
+		return 42, nil
+	})
 	receive(t, started, "the factory to start")
 
 	cancel()
@@ -214,19 +202,10 @@ func TestCancelledCallerReturnsWhileFactoryFinishesAndCaches(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	started := make(chan struct{})
-	release := make(chan struct{})
+	g := newGate()
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			close(started)
-			<-release
-			return 42, nil
-		})
-		caller <- result{v, err}
-	}()
-	receive(t, started, "the factory to start")
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(42, nil))
+	receive(t, g.started, "the factory to start")
 
 	cancel()
 	r := receive(t, caller, "the cancelled caller to return")
@@ -234,7 +213,7 @@ func TestCancelledCallerReturnsWhileFactoryFinishesAndCaches(t *testing.T) {
 		t.Fatalf("GetOrSet after cancel: got error %v, want %v", r.err, context.Canceled)
 	}
 
-	close(release)
+	close(g.release)
 	v, err := c.GetOrSet(context.Background(), "answer", func(ctx context.Context) (int, error) {
 		t.Error("follow-up factory called: the abandoned run's value was not cached")
 		return 0, nil
@@ -447,17 +426,10 @@ func TestHardTimeoutFailsWithErrFactoryTimeout(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	hardTimeout := 100 * time.Millisecond
-	release := make(chan struct{})
-	defer close(release)
+	g := newGate()
+	defer close(g.release)
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(context.Background(), "answer", func(ctx context.Context) (int, error) {
-			<-release
-			return 42, nil
-		}, shored.WithHardTimeout(hardTimeout))
-		caller <- result{v, err}
-	}()
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(42, nil), shored.WithHardTimeout(hardTimeout))
 	waitForTimers(t, clock, 1)
 
 	clock.Advance(hardTimeout)
@@ -475,22 +447,15 @@ func TestSoftTimeoutReturnsFailSafeFallback(t *testing.T) {
 	duration := time.Minute
 	softTimeout := 100 * time.Millisecond
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
-	release := make(chan struct{})
-	defer close(release)
+	g := newGate()
+	defer close(g.release)
 
 	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(duration + time.Nanosecond)
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			<-release
-			return 7, nil
-		}, failSafe, shored.WithSoftTimeout(softTimeout))
-		caller <- result{v, err}
-	}()
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithSoftTimeout(softTimeout))
 	waitForTimers(t, clock, 1)
 
 	clock.Advance(softTimeout)
@@ -508,36 +473,25 @@ func TestSoftTimeoutFallbackIsReusedByLaterCallers(t *testing.T) {
 	duration := time.Minute
 	softTimeout := 100 * time.Millisecond
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
-	release := make(chan struct{})
-	defer close(release)
+	g := newGate()
+	defer close(g.release)
 
 	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(duration + time.Nanosecond)
 
-	first := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			<-release
-			return 7, nil
-		}, failSafe, shored.WithSoftTimeout(softTimeout))
-		first <- result{v, err}
-	}()
+	first := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithSoftTimeout(softTimeout))
 	waitForTimers(t, clock, 1)
 	clock.Advance(softTimeout)
 	if r := receive(t, first, "GetOrSet to return after the soft timeout"); r.err != nil || r.value != 42 {
 		t.Fatalf("GetOrSet past the soft timeout: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
 
-	second := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			t.Error("second factory called while the fallback should be reused")
-			return 0, nil
-		}, failSafe)
-		second <- result{v, err}
-	}()
+	second := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
+		t.Error("second factory called while the fallback should be reused")
+		return 0, nil
+	}, failSafe)
 	if r := receive(t, second, "the second GetOrSet to reuse the fallback"); r.err != nil || r.value != 42 {
 		t.Fatalf("second GetOrSet while the factory runs: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
@@ -572,28 +526,15 @@ func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	hardTimeout := 100 * time.Millisecond
-	started := make(chan struct{})
-	release := make(chan struct{})
+	g := newGate()
 
-	first := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			close(started)
-			<-release
-			return 42, nil
-		})
-		first <- result{v, err}
-	}()
-	receive(t, started, "the first factory to start")
+	first := getOrSetAsync(ctx, c, "answer", g.factory(42, nil))
+	receive(t, g.started, "the first factory to start")
 
-	joiner := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			t.Error("joiner's factory called while a run is in progress")
-			return 0, nil
-		}, shored.WithHardTimeout(hardTimeout))
-		joiner <- result{v, err}
-	}()
+	joiner := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
+		t.Error("joiner's factory called while a run is in progress")
+		return 0, nil
+	}, shored.WithHardTimeout(hardTimeout))
 	waitForTimers(t, clock, 1)
 
 	clock.Advance(hardTimeout)
@@ -601,7 +542,7 @@ func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
 		t.Fatalf("joiner past its hard timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 
-	close(release)
+	close(g.release)
 	if r := receive(t, first, "the first caller to get the factory's value"); r.err != nil || r.value != 42 {
 		t.Fatalf("first caller without a timeout: got (%d, %v), want (42, nil)", r.value, r.err)
 	}
@@ -611,20 +552,13 @@ func TestSoftTimeoutIsIgnoredWithoutFallback(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	softTimeout := 100 * time.Millisecond
-	release := make(chan struct{})
+	g := newGate()
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(context.Background(), "answer", func(ctx context.Context) (int, error) {
-			<-release
-			return 7, nil
-		}, shored.WithFailSafe(time.Hour, 30*time.Second), shored.WithSoftTimeout(softTimeout), shored.WithHardTimeout(10*softTimeout))
-		caller <- result{v, err}
-	}()
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithFailSafe(time.Hour, 30*time.Second), shored.WithSoftTimeout(softTimeout), shored.WithHardTimeout(10*softTimeout))
 	waitForTimers(t, clock, 1)
 
 	clock.Advance(softTimeout)
-	close(release)
+	close(g.release)
 	r := receive(t, caller, "GetOrSet to return the factory's value")
 
 	if r.err != nil || r.value != 7 {
@@ -639,22 +573,15 @@ func TestHardTimeoutReturnsFailSafeFallback(t *testing.T) {
 	duration := time.Minute
 	hardTimeout := 100 * time.Millisecond
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
-	release := make(chan struct{})
-	defer close(release)
+	g := newGate()
+	defer close(g.release)
 
 	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(duration + time.Nanosecond)
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			<-release
-			return 7, nil
-		}, failSafe, shored.WithHardTimeout(hardTimeout))
-		caller <- result{v, err}
-	}()
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithHardTimeout(hardTimeout))
 	waitForTimers(t, clock, 1)
 
 	clock.Advance(hardTimeout)
@@ -670,23 +597,16 @@ func TestFactoryFinishingAfterHardTimeoutIsCached(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	hardTimeout := 100 * time.Millisecond
-	release := make(chan struct{})
+	g := newGate()
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			<-release
-			return 42, nil
-		}, shored.WithHardTimeout(hardTimeout))
-		caller <- result{v, err}
-	}()
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(42, nil), shored.WithHardTimeout(hardTimeout))
 	waitForTimers(t, clock, 1)
 	clock.Advance(hardTimeout)
 	if r := receive(t, caller, "GetOrSet to return after the hard timeout"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
 		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 
-	close(release)
+	close(g.release)
 	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
 		t.Error("follow-up factory called: the timed-out factory's value was not cached")
 		return 0, nil
@@ -699,24 +619,15 @@ func TestFactoryFinishingAfterHardTimeoutIsCached(t *testing.T) {
 func TestSetDuringRunIsNotOverwritten(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int]()
-	started := make(chan struct{})
-	release := make(chan struct{})
+	g := newGate()
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			close(started)
-			<-release
-			return 7, nil
-		})
-		caller <- result{v, err}
-	}()
-	receive(t, started, "the factory to start")
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil))
+	receive(t, g.started, "the factory to start")
 
 	if err := c.Set(ctx, "answer", 99); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	close(release)
+	close(g.release)
 
 	if r := receive(t, caller, "the caller to get the run's result"); r.err != nil || r.value != 7 {
 		t.Fatalf("GetOrSet waiting on the run: got (%d, %v), want the run's (7, nil)", r.value, r.err)
@@ -729,24 +640,15 @@ func TestSetDuringRunIsNotOverwritten(t *testing.T) {
 func TestDeleteDuringRunIsNotUndone(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int]()
-	started := make(chan struct{})
-	release := make(chan struct{})
+	g := newGate()
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			close(started)
-			<-release
-			return 7, nil
-		})
-		caller <- result{v, err}
-	}()
-	receive(t, started, "the factory to start")
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil))
+	receive(t, g.started, "the factory to start")
 
 	if err := c.Delete(ctx, "answer"); err != nil {
 		t.Fatalf("Delete: unexpected error: %v", err)
 	}
-	close(release)
+	close(g.release)
 
 	if r := receive(t, caller, "the caller to get the run's result"); r.err != nil || r.value != 7 {
 		t.Fatalf("GetOrSet waiting on the run: got (%d, %v), want the run's (7, nil)", r.value, r.err)
@@ -761,29 +663,20 @@ func TestExpireDuringRunIsNotUndone(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	duration := time.Minute
-	started := make(chan struct{})
-	release := make(chan struct{})
+	g := newGate()
 
 	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration)); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(duration + time.Nanosecond)
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			close(started)
-			<-release
-			return 7, nil
-		})
-		caller <- result{v, err}
-	}()
-	receive(t, started, "the factory to start")
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil))
+	receive(t, g.started, "the factory to start")
 
 	if err := c.Expire(ctx, "answer"); err != nil {
 		t.Fatalf("Expire: unexpected error: %v", err)
 	}
-	close(release)
+	close(g.release)
 
 	if r := receive(t, caller, "the caller to get the run's result"); r.err != nil || r.value != 7 {
 		t.Fatalf("GetOrSet waiting on the run: got (%d, %v), want the run's (7, nil)", r.value, r.err)
@@ -800,22 +693,15 @@ func TestSetDuringRunIsNotOverwrittenBySoftTimeoutFallback(t *testing.T) {
 	duration := time.Minute
 	softTimeout := 100 * time.Millisecond
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
-	release := make(chan struct{})
-	defer close(release)
+	g := newGate()
+	defer close(g.release)
 
 	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(duration + time.Nanosecond)
 
-	caller := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			<-release
-			return 7, nil
-		}, failSafe, shored.WithSoftTimeout(softTimeout))
-		caller <- result{v, err}
-	}()
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithSoftTimeout(softTimeout))
 	waitForTimers(t, clock, 1)
 
 	if err := c.Set(ctx, "answer", 99); err != nil {
@@ -839,32 +725,19 @@ func TestJoinerWithoutFailSafeGetsFactoryError(t *testing.T) {
 	shored.OnJoin(c, func() { joined <- struct{}{} })
 	duration := time.Minute
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
-	started := make(chan struct{})
-	release := make(chan struct{})
 
 	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(duration + time.Nanosecond)
 
-	starter := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			close(started)
-			<-release
-			return 0, errDatabaseDown
-		}, failSafe)
-		starter <- result{v, err}
-	}()
-	receive(t, started, "the starter's factory to start")
+	g := newGate()
+	starter := getOrSetAsync(ctx, c, "answer", g.factory(0, errDatabaseDown), failSafe)
+	receive(t, g.started, "the starter's factory to start")
 
-	joiner := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", failingFactory)
-		joiner <- result{v, err}
-	}()
+	joiner := getOrSetAsync(ctx, c, "answer", failingFactory)
 	receive(t, joined, "the joiner to attach to the run")
-	close(release)
+	close(g.release)
 
 	if r := receive(t, starter, "the starter's result"); r.err != nil || r.value != 42 {
 		t.Fatalf("starter with fail-safe: got (%d, %v), want stale (42, nil)", r.value, r.err)
@@ -882,32 +755,19 @@ func TestJoinerWithFailSafeGetsFallback(t *testing.T) {
 	shored.OnJoin(c, func() { joined <- struct{}{} })
 	duration := time.Minute
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
-	started := make(chan struct{})
-	release := make(chan struct{})
+	g := newGate()
 
 	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(duration + time.Nanosecond)
 
-	starter := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-			close(started)
-			<-release
-			return 0, errDatabaseDown
-		})
-		starter <- result{v, err}
-	}()
-	receive(t, started, "the starter's factory to start")
+	starter := getOrSetAsync(ctx, c, "answer", g.factory(0, errDatabaseDown))
+	receive(t, g.started, "the starter's factory to start")
 
-	joiner := make(chan result, 1)
-	go func() {
-		v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe)
-		joiner <- result{v, err}
-	}()
+	joiner := getOrSetAsync(ctx, c, "answer", failingFactory, failSafe)
 	receive(t, joined, "the joiner to attach to the run")
-	close(release)
+	close(g.release)
 
 	if r := receive(t, starter, "the starter's result"); !errors.Is(r.err, errDatabaseDown) {
 		t.Fatalf("starter without fail-safe: got (%d, %v), want error %v", r.value, r.err, errDatabaseDown)

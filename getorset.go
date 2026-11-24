@@ -79,20 +79,22 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	factoryCtx := context.WithoutCancel(ctx)
 	go c.execute(factoryCtx, key, r, factory, cfg)
 	if cfg.runLifetime > 0 {
-		c.limitLifetime(r, cfg.runLifetime)
+		c.limitLifetime(key, r, cfg.runLifetime)
 	}
 	return c.await(ctx, key, r, cfg)
 }
 
-// limitLifetime releases the callers waiting on r with ErrFactoryTimeout if r
-// is still running after d. The timer starts now, before GetOrSet waits.
-func (c *Cache[V]) limitLifetime(r *run[V], d time.Duration) {
+// limitLifetime ends r if it is still running after d: it unregisters r, so
+// the next caller starts a new run, then releases the callers waiting on it
+// with ErrFactoryTimeout. The timer starts now, before GetOrSet waits.
+func (c *Cache[V]) limitLifetime(key string, r *run[V], d time.Duration) {
 	t := c.clock.NewTimer(d)
 	go func() {
 		select {
 		case <-r.done:
 			t.Stop()
 		case <-t.C():
+			c.table.abandon(key, r)
 			var zero V
 			r.release(zero, ErrFactoryTimeout)
 		}

@@ -899,3 +899,25 @@ func TestCallerIsReleasedWhenRunLifetimeEnds(t *testing.T) {
 		t.Fatalf("GetOrSet on a run past its lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 }
+
+func TestNewRunStartsAfterStuckRunLifetimeEnds(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	lifetime := time.Minute
+	g := newGate()
+	defer close(g.release)
+
+	stuck := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), shored.WithRunLifetime(lifetime))
+	waitForTimers(t, clock, 1)
+	clock.Advance(lifetime)
+	receive(t, stuck, "the stuck run's caller to be released")
+
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 42, nil
+	})
+
+	if err != nil || v != 42 {
+		t.Fatalf("GetOrSet after the stuck run's lifetime: got (%d, %v), want a new run's (42, nil)", v, err)
+	}
+}

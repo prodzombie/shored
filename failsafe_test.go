@@ -69,6 +69,30 @@ func TestFailSafeFallbackIsReusedForThrottleDuration(t *testing.T) {
 	}
 }
 
+func TestFailSafeActivationDoesNotExtendMaxDuration(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	duration := time.Minute
+	maxDuration := time.Hour
+	failSafe := shored.WithFailSafe(maxDuration, 30*time.Second)
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(duration + time.Nanosecond)
+	if v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe); err != nil || v != 42 {
+		t.Fatalf("GetOrSet activating fail-safe: got (%d, %v), want stale (42, nil)", v, err)
+	}
+
+	clock.Advance(maxDuration - duration)
+	v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe)
+
+	if !errors.Is(err, errDatabaseDown) {
+		t.Fatalf("GetOrSet past the original max duration: got (%d, %v), want error %v", v, err, errDatabaseDown)
+	}
+}
+
 func TestValueIsNotAFallbackAfterFailSafeMaxDuration(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))

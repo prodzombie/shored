@@ -3,6 +3,8 @@ package shored
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -62,6 +64,11 @@ type Cache[V any] struct {
 
 	mu      sync.RWMutex
 	entries map[string]entry[V]
+	runs    map[string]*run[V]
+
+	// onJoin, if set, is called when a GetOrSet call attaches to a factory
+	// run that is already in progress. Only tests set it.
+	onJoin func()
 }
 
 // New returns an empty cache.
@@ -74,19 +81,31 @@ func New[V any](opts ...Option) *Cache[V] {
 		clock:           cfg.clock,
 		defaultDuration: cfg.defaultDuration,
 		entries:         make(map[string]entry[V]),
+		runs:            make(map[string]*run[V]),
 	}
 }
 
-// Set stores value under key, replacing any previous value.
-func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...EntryOption) error {
+// newEntry builds the entry for value, applying opts on top of the cache's defaults.
+func (c *Cache[V]) newEntry(value V, opts []EntryOption) entry[V] {
 	cfg := entryConfig{duration: c.defaultDuration}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	e := entry[V]{
+	return entry[V]{
 		value:     value,
 		expiresAt: c.clock.Now().Add(cfg.duration),
 	}
+}
+
+// isFresh reports whether e can still be returned at time now.
+// A value is fresh until the instant its duration ends, inclusive.
+func (e entry[V]) isFresh(now time.Time) bool {
+	return !e.expiresAt.Before(now)
+}
+
+// Set stores value under key, replacing any previous value.
+func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...EntryOption) error {
+	e := c.newEntry(value, opts)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -97,19 +116,103 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...EntryOp
 // Factory produces the value for a key that is missing from the cache.
 type Factory[V any] func(ctx context.Context) (V, error)
 
+// run is one factory call in progress for a key. Callers that miss on the
+// same key while it runs wait for its result instead of calling their own
+// factory. value and err are written before done is closed and only read after.
+type run[V any] struct {
+	done  chan struct{}
+	value V
+	err   error
+}
+
 // GetOrSet returns the value stored under key or, on a miss, the value produced by factory.
 // The options apply to the value when it is stored.
+//
+// Concurrent misses on the same key share a single factory call: only the
+// first caller's factory and options are used, and every caller receives its result.
 func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...EntryOption) (V, error) {
-	if v, ok, _ := c.Get(ctx, key); ok {
-		return v, nil
+	now := c.clock.Now()
+
+	// Checking for a value and joining or starting a run must be one step:
+	// a run that finished in between would otherwise go unnoticed and the
+	// factory would be called a second time.
+	c.mu.Lock()
+	if e, ok := c.entries[key]; ok && e.isFresh(now) {
+		c.mu.Unlock()
+		return e.value, nil
 	}
-	v, err := factory(ctx)
+	if r, ok := c.runs[key]; ok {
+		c.mu.Unlock()
+		if c.onJoin != nil {
+			c.onJoin()
+		}
+		return r.wait(ctx)
+	}
+	r := &run[V]{done: make(chan struct{})}
+	c.runs[key] = r
+	c.mu.Unlock()
+
+	// The factory runs on its own goroutine, with a context that keeps the
+	// caller's values but not its cancellation, so that a caller giving up
+	// does not stop it: its result is still cached for the next caller.
+	factoryCtx := context.WithoutCancel(ctx)
+	go c.execute(factoryCtx, key, r, factory, opts)
+	return r.wait(ctx)
+}
+
+// execute calls factory and finishes r however the factory exits. A panic
+// would otherwise crash the program from a goroutine the caller does not own,
+// and leave every waiter blocked.
+func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory Factory[V], opts []EntryOption) {
+	var (
+		v        V
+		err      error
+		returned bool
+	)
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("shored: factory panicked: %v", p)
+		} else if !returned {
+			// The factory called runtime.Goexit, for example through t.FailNow.
+			err = errors.New("shored: factory exited without returning")
+		}
+		c.finish(key, r, v, err, opts)
+	}()
+	v, err = factory(ctx)
+	returned = true
+}
+
+// wait returns the result of r, or the context's error if ctx ends first.
+func (r *run[V]) wait(ctx context.Context) (V, error) {
+	select {
+	case <-r.done:
+		return r.value, r.err
+	case <-ctx.Done():
+		var zero V
+		return zero, ctx.Err()
+	}
+}
+
+// finish records the result of r, stores the value on success, and releases
+// every caller waiting on r.
+func (c *Cache[V]) finish(key string, r *run[V], v V, err error, opts []EntryOption) {
 	if err != nil {
 		var zero V
-		return zero, err
+		v = zero
 	}
-	_ = c.Set(ctx, key, v, opts...)
-	return v, nil
+	r.value, r.err = v, err
+	e := c.newEntry(v, opts)
+
+	// Storing the value and removing the run must be one step: a caller
+	// arriving in between would find neither and call the factory again.
+	c.mu.Lock()
+	if err == nil {
+		c.entries[key] = e
+	}
+	delete(c.runs, key)
+	c.mu.Unlock()
+
+	close(r.done)
 }
 
 // Delete removes the value stored under key. Deleting a missing key does nothing.
@@ -127,7 +230,7 @@ func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	e, ok := c.entries[key]
 	c.mu.RUnlock()
 
-	if !ok || e.expiresAt.Before(c.clock.Now()) {
+	if !ok || !e.isFresh(c.clock.Now()) {
 		var zero V
 		return zero, false, nil
 	}

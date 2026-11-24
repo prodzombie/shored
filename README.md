@@ -4,7 +4,7 @@
 
 - [x] Store and read typed values with a time-to-live, using a replaceable clock
 - [x] `GetOrSet` with stampede protection: concurrent misses share one factory run that keeps going when callers give up
-- [ ] Fail-safe
+- [x] Fail-safe
 - [ ] Soft and hard factory timeouts, with background completion
 - [ ] Eager refresh
 - [ ] Negative caching and jitter

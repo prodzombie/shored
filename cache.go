@@ -41,7 +41,7 @@ func New[V any](opts ...Option) *Cache[V] {
 
 // Set stores value under key, replacing any previous value.
 func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...EntryOption) error {
-	e := c.newEntry(value, opts)
+	e := c.newEntry(value, c.resolve(opts))
 
 	c.mu.Lock()
 	defer c.mu.Unlock()

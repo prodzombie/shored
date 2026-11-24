@@ -34,6 +34,7 @@ type run[V any] struct {
 // Concurrent misses on the same key share a single factory call: only the
 // first caller's factory and options are used, and every caller receives its result.
 func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...EntryOption) (V, error) {
+	cfg := c.resolve(opts)
 	now := c.clock.Now()
 
 	// Checking for a value and joining or starting a run must be one step:
@@ -50,7 +51,7 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 		if c.onJoin != nil {
 			c.onJoin()
 		}
-		return c.await(ctx, key, r, c.resolve(opts))
+		return c.await(ctx, key, r, cfg)
 	}
 	r := &run[V]{done: make(chan struct{}), stale: e, hasStale: found}
 	c.runs[key] = r
@@ -60,14 +61,14 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	// caller's values but not its cancellation, so that a caller giving up
 	// does not stop it: its result is still cached for the next caller.
 	factoryCtx := context.WithoutCancel(ctx)
-	go c.execute(factoryCtx, key, r, factory, opts)
-	return c.await(ctx, key, r, c.resolve(opts))
+	go c.execute(factoryCtx, key, r, factory, cfg)
+	return c.await(ctx, key, r, cfg)
 }
 
 // execute calls factory and finishes r however the factory exits. A panic
 // would otherwise crash the program from a goroutine the caller does not own,
 // and leave every waiter blocked.
-func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory Factory[V], opts []EntryOption) {
+func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory Factory[V], cfg entryConfig) {
 	var (
 		v        V
 		err      error
@@ -80,7 +81,7 @@ func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory F
 			// The factory called runtime.Goexit, for example through t.FailNow.
 			err = errors.New("shored: factory exited without returning")
 		}
-		c.finish(key, r, v, err, opts)
+		c.finish(key, r, v, err, cfg)
 	}()
 	v, err = factory(ctx)
 	returned = true
@@ -156,17 +157,18 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 }
 
 // finish records the result of r, stores the value on success, and releases
-// every caller waiting on r.
-func (c *Cache[V]) finish(key string, r *run[V], v V, err error, opts []EntryOption) {
+// every caller waiting on r. cfg is the configuration of the caller that
+// started r.
+func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig) {
 	var e entry[V]
 	store := err == nil
 	if store {
-		e = c.newEntry(v, opts)
+		e = c.newEntry(v, cfg)
 	} else {
 		var zero V
 		v = zero
 		now := c.clock.Now()
-		if cfg := c.resolve(opts); r.hasFallback(now, cfg) {
+		if r.hasFallback(now, cfg) {
 			v, err = r.stale.value, nil
 			e = r.throttled(now, cfg)
 			store = true

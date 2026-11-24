@@ -14,9 +14,8 @@ type entry[V any] struct {
 	keepUntil time.Time
 }
 
-// newEntry builds the entry for value, applying opts on top of the cache's defaults.
-func (c *Cache[V]) newEntry(value V, opts []EntryOption) entry[V] {
-	cfg := c.resolve(opts)
+// newEntry builds the entry for value under cfg, starting now.
+func (c *Cache[V]) newEntry(value V, cfg entryConfig) entry[V] {
 	now := c.clock.Now()
 	e := entry[V]{
 		value:     value,

@@ -43,9 +43,10 @@ func WithDefaultDuration(d time.Duration) Option {
 type EntryOption func(*entryConfig)
 
 type entryConfig struct {
-	duration            time.Duration
-	failSafe            bool
-	failSafeMaxDuration time.Duration
+	duration                 time.Duration
+	failSafe                 bool
+	failSafeMaxDuration      time.Duration
+	failSafeThrottleDuration time.Duration
 }
 
 // WithDuration sets how long the value stays in the cache.
@@ -63,6 +64,7 @@ func WithFailSafe(maxDuration, throttleDuration time.Duration) EntryOption {
 	return func(cfg *entryConfig) {
 		cfg.failSafe = true
 		cfg.failSafeMaxDuration = maxDuration
+		cfg.failSafeThrottleDuration = throttleDuration
 	}
 }
 
@@ -240,16 +242,24 @@ func (r *run[V]) wait(ctx context.Context) (V, error) {
 // finish records the result of r, stores the value on success, and releases
 // every caller waiting on r.
 func (c *Cache[V]) finish(key string, r *run[V], v V, err error, opts []EntryOption) {
+	var e entry[V]
 	store := err == nil
-	if err != nil {
+	if store {
+		e = c.newEntry(v, opts)
+	} else {
 		var zero V
 		v = zero
-		if r.hasStale && r.stale.isKept(c.clock.Now()) && c.resolve(opts).failSafe {
+		now := c.clock.Now()
+		if cfg := c.resolve(opts); cfg.failSafe && r.hasStale && r.stale.isKept(now) {
+			// Serve the stale value and treat it as fresh for the throttle
+			// duration, so a failing source is not called on every request.
 			v, err = r.stale.value, nil
+			e = r.stale
+			e.expiresAt = now.Add(cfg.failSafeThrottleDuration)
+			store = true
 		}
 	}
 	r.value, r.err = v, err
-	e := c.newEntry(v, opts)
 
 	// Storing the value and removing the run must be one step: a caller
 	// arriving in between would find neither and call the factory again.

@@ -35,6 +35,40 @@ func TestFailSafeServesStaleValueWhenFactoryFails(t *testing.T) {
 	}
 }
 
+func TestFailSafeFallbackIsReusedForThrottleDuration(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	duration := time.Minute
+	throttle := 30 * time.Second
+	failSafe := shored.WithFailSafe(time.Hour, throttle)
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(duration + time.Nanosecond)
+	if v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe); err != nil || v != 42 {
+		t.Fatalf("GetOrSet activating fail-safe: got (%d, %v), want stale (42, nil)", v, err)
+	}
+
+	clock.Advance(throttle)
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		t.Errorf("factory called %v after fail-safe activated, want the fallback reused", throttle)
+		return 0, nil
+	}, failSafe)
+	if err != nil || v != 42 {
+		t.Fatalf("GetOrSet within throttle: got (%d, %v), want (42, nil)", v, err)
+	}
+
+	clock.Advance(time.Nanosecond)
+	v, err = c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 7, nil
+	}, failSafe)
+	if err != nil || v != 7 {
+		t.Fatalf("GetOrSet after throttle: got (%d, %v), want fresh (7, nil)", v, err)
+	}
+}
+
 func TestValueIsNotAFallbackAfterFailSafeMaxDuration(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))

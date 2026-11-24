@@ -57,6 +57,26 @@ func TestTimerFiresWhenClockReachesDeadline(t *testing.T) {
 	}
 }
 
+func TestTimerWithoutPositiveDurationFiresAtOnce(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	for _, d := range []time.Duration{0, -time.Nanosecond} {
+		timer := clock.NewTimer(d)
+
+		select {
+		case fired := <-timer.C():
+			if !fired.Equal(clock.Now()) {
+				t.Errorf("timer of %v fired with %v, want the clock's time %v", d, fired, clock.Now())
+			}
+		default:
+			t.Errorf("timer of %v did not fire at once", d)
+		}
+	}
+	if got := clock.Pending(); got != 0 {
+		t.Errorf("Pending after timers that fired at once: got %d, want 0", got)
+	}
+}
+
 func TestTimerDoesNotFireBeforeDeadline(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	d := 100 * time.Millisecond

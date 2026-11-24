@@ -78,6 +78,11 @@ func (c *Clock) NewTimer(d time.Duration) shored.Timer {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t := &timer{clock: c, deadline: c.now.Add(d), ch: make(chan time.Time, 1)}
+	if d <= 0 {
+		// Like time.NewTimer, a timer that is already due fires at once.
+		t.ch <- c.now
+		return t
+	}
 	c.timers = append(c.timers, t)
 	c.timerAdded.Broadcast()
 	return t

@@ -55,14 +55,9 @@ type run[V any] struct {
 	// registered, so every caller sees them.
 	cancel                 context.CancelFunc
 	noBackgroundCompletion bool
-}
 
-// leave records that a caller stopped waiting for r before its result. Without
-// background completion, the factory is then cancelled.
-func (r *run[V]) leave() {
-	if r.noBackgroundCompletion {
-		r.cancel()
-	}
+	// waiters counts the callers waiting for r, under the table's lock.
+	waiters int
 }
 
 // release records the result every caller waiting on r receives, and wakes
@@ -214,7 +209,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 	case <-ctx.Done():
 		return zero, ctx.Err()
 	case <-expired:
-		r.leave()
+		c.table.leave(r)
 		// Check again now: the max duration may have passed while waiting.
 		e, ok := r.fallback(c.clock.Now(), cfg)
 		if !ok {

@@ -80,11 +80,25 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 		return e.value, true, nil, false
 	}
 	if r, ok := t.runs[key]; ok {
+		r.waiters++
 		return value, false, r, false
 	}
 	fresh.stale, fresh.hasStale = e, found
+	fresh.waiters = 1
 	t.runs[key] = fresh
 	return value, false, fresh, true
+}
+
+// leave records that a caller stopped waiting for r before its result. When
+// the last one leaves a run without background completion, its factory is
+// cancelled.
+func (t *table[V]) leave(r *run[V]) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	r.waiters--
+	if r.waiters == 0 && r.noBackgroundCompletion {
+		r.cancel()
+	}
 }
 
 // complete ends r, storing e first when store is true and r was not

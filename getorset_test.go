@@ -1141,3 +1141,38 @@ func TestFactoryIsCancelledWhenOnlyCallerTimesOutWithoutBackgroundCompletion(t *
 		t.Fatalf("factory context after its only caller left: got error %v, want %v", err, context.Canceled)
 	}
 }
+
+func TestFactoryIsCancelledOnlyWhenLastCallerLeaves(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	joined := make(chan struct{}, 1)
+	shored.OnJoin(c, func() { joined <- struct{}{} })
+	starterTimeout := 100 * time.Millisecond
+	joinerTimeout := 200 * time.Millisecond
+	release := make(chan struct{})
+	defer close(release)
+	factoryCtx := make(chan context.Context, 1)
+
+	starter := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
+		factoryCtx <- ctx
+		<-release
+		return 7, nil
+	}, shored.WithHardTimeout(starterTimeout), shored.WithoutBackgroundCompletion())
+	fctx := receive(t, factoryCtx, "the factory to start")
+	joiner := getOrSetAsync(ctx, c, "answer", failingFactory, shored.WithHardTimeout(joinerTimeout))
+	receive(t, joined, "the joiner to attach to the run")
+	waitForTimers(t, clock, 3)
+
+	clock.Advance(starterTimeout)
+	receive(t, starter, "the starter to time out")
+	if err := fctx.Err(); err != nil {
+		t.Fatalf("factory context after the starter left, with the joiner still waiting: got error %v, want nil", err)
+	}
+
+	clock.Advance(joinerTimeout - starterTimeout)
+	receive(t, joiner, "the joiner to time out")
+	if err := fctx.Err(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("factory context after the last caller left: got error %v, want %v", err, context.Canceled)
+	}
+}

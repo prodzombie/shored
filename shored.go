@@ -94,6 +94,24 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...EntryOp
 	return nil
 }
 
+// Factory produces the value for a key that is missing from the cache.
+type Factory[V any] func(ctx context.Context) (V, error)
+
+// GetOrSet returns the value stored under key or, on a miss, the value produced by factory.
+// The options apply to the value when it is stored.
+func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...EntryOption) (V, error) {
+	if v, ok, _ := c.Get(ctx, key); ok {
+		return v, nil
+	}
+	v, err := factory(ctx)
+	if err != nil {
+		var zero V
+		return zero, err
+	}
+	_ = c.Set(ctx, key, v, opts...)
+	return v, nil
+}
+
 // Delete removes the value stored under key. Deleting a missing key does nothing.
 func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 	c.mu.Lock()

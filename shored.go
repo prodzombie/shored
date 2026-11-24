@@ -65,6 +65,10 @@ func WithFailSafe(maxDuration, throttleDuration time.Duration) EntryOption {
 type entry[V any] struct {
 	value     V
 	expiresAt time.Time
+
+	// failSafe records whether the value was stored with fail-safe, which
+	// makes it usable as a fallback after it expires.
+	failSafe bool
 }
 
 // Cache stores values of type V under string keys.
@@ -111,6 +115,7 @@ func (c *Cache[V]) newEntry(value V, opts []EntryOption) entry[V] {
 	return entry[V]{
 		value:     value,
 		expiresAt: c.clock.Now().Add(cfg.duration),
+		failSafe:  cfg.failSafe,
 	}
 }
 
@@ -223,7 +228,7 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, opts []EntryOpt
 	if err != nil {
 		var zero V
 		v = zero
-		if r.hasStale && c.resolve(opts).failSafe {
+		if r.hasStale && r.stale.failSafe && c.resolve(opts).failSafe {
 			v, err = r.stale.value, nil
 		}
 	}

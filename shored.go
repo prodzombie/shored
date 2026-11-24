@@ -63,6 +63,7 @@ type entryConfig struct {
 	failSafe                 bool
 	failSafeMaxDuration      time.Duration
 	failSafeThrottleDuration time.Duration
+	softTimeout              time.Duration
 	hardTimeout              time.Duration
 }
 
@@ -74,6 +75,12 @@ func WithDuration(d time.Duration) EntryOption {
 // ErrFactoryTimeout is returned by GetOrSet when the factory takes longer
 // than the call's hard timeout.
 var ErrFactoryTimeout = errors.New("shored: factory timed out")
+
+// WithSoftTimeout makes GetOrSet stop waiting for the factory after d and
+// return the fail-safe fallback instead.
+func WithSoftTimeout(d time.Duration) EntryOption {
+	return func(cfg *entryConfig) { cfg.softTimeout = d }
+}
 
 // WithHardTimeout makes GetOrSet stop waiting for the factory after d and
 // return ErrFactoryTimeout.
@@ -255,12 +262,15 @@ func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory F
 	returned = true
 }
 
-// await returns the result of r, or gives up first if ctx ends or the
-// caller's own hard timeout in cfg elapses.
+// await returns the result of r, or gives up first if ctx ends or one of the
+// caller's own timeouts in cfg elapses.
 func (c *Cache[V]) await(ctx context.Context, r *run[V], cfg entryConfig) (V, error) {
-	// A nil channel never delivers, so without a hard timeout that case
-	// of the select can never be chosen.
-	var hardTimeout <-chan time.Time
+	// A nil channel never delivers, so a timeout that is not set can never
+	// be chosen by the select.
+	var softTimeout, hardTimeout <-chan time.Time
+	if cfg.softTimeout > 0 {
+		softTimeout = c.clock.NewTimer(cfg.softTimeout).C()
+	}
 	if cfg.hardTimeout > 0 {
 		hardTimeout = c.clock.NewTimer(cfg.hardTimeout).C()
 	}
@@ -271,6 +281,8 @@ func (c *Cache[V]) await(ctx context.Context, r *run[V], cfg entryConfig) (V, er
 		return r.value, r.err
 	case <-ctx.Done():
 		return zero, ctx.Err()
+	case <-softTimeout:
+		return r.stale.value, nil
 	case <-hardTimeout:
 		return zero, ErrFactoryTimeout
 	}

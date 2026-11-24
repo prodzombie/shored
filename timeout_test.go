@@ -47,6 +47,39 @@ func TestHardTimeoutFailsWithErrFactoryTimeout(t *testing.T) {
 	}
 }
 
+func TestSoftTimeoutReturnsFailSafeFallback(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	duration := time.Minute
+	softTimeout := 100 * time.Millisecond
+	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
+	release := make(chan struct{})
+	defer close(release)
+
+	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(duration + time.Nanosecond)
+
+	caller := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+			<-release
+			return 7, nil
+		}, failSafe, shored.WithSoftTimeout(softTimeout))
+		caller <- result{v, err}
+	}()
+	waitForTimers(t, clock, 1)
+
+	clock.Advance(softTimeout)
+	r := receive(t, caller, "GetOrSet to return after the soft timeout")
+
+	if r.err != nil || r.value != 42 {
+		t.Fatalf("GetOrSet past the soft timeout: got (%d, %v), want stale (42, nil)", r.value, r.err)
+	}
+}
+
 func TestFactoryFinishingAfterHardTimeoutIsCached(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))

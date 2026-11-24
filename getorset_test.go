@@ -979,3 +979,29 @@ func TestStuckRunFinishingLateKeepsNewerRunRegistered(t *testing.T) {
 		}
 	}
 }
+
+func TestFactoryContextIsCancelledWhenRunLifetimeEnds(t *testing.T) {
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	lifetime := time.Minute
+	release := make(chan struct{})
+	defer close(release)
+	cancelled := make(chan error, 1)
+
+	getOrSetAsync(context.Background(), c, "answer", func(ctx context.Context) (int, error) {
+		select {
+		case <-ctx.Done():
+			cancelled <- ctx.Err()
+			return 0, ctx.Err()
+		case <-release:
+			return 7, nil
+		}
+	}, shored.WithRunLifetime(lifetime))
+	waitForTimers(t, clock, 1)
+
+	clock.Advance(lifetime)
+
+	if err := receive(t, cancelled, "the factory's context to be cancelled"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("factory context after the run's lifetime: got error %v, want %v", err, context.Canceled)
+	}
+}

@@ -76,24 +76,27 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	// The factory runs on its own goroutine, with a context that keeps the
 	// caller's values but not its cancellation, so that a caller giving up
 	// does not stop it: its result is still cached for the next caller.
-	factoryCtx := context.WithoutCancel(ctx)
-	go c.execute(factoryCtx, key, r, factory, cfg)
+	// Only the run itself cancels it, when its lifetime ends.
+	factoryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	go c.execute(factoryCtx, cancel, key, r, factory, cfg)
 	if cfg.runLifetime > 0 {
-		c.limitLifetime(key, r, cfg.runLifetime)
+		c.limitLifetime(key, r, cancel, cfg.runLifetime)
 	}
 	return c.await(ctx, key, r, cfg)
 }
 
-// limitLifetime ends r if it is still running after d: it unregisters r, so
-// the next caller starts a new run, then releases the callers waiting on it
-// with ErrFactoryTimeout. The timer starts now, before GetOrSet waits.
-func (c *Cache[V]) limitLifetime(key string, r *run[V], d time.Duration) {
+// limitLifetime ends r if it is still running after d: it cancels the
+// factory's context, unregisters r so the next caller starts a new run, then
+// releases the callers waiting on it with ErrFactoryTimeout. The timer
+// starts now, before GetOrSet waits.
+func (c *Cache[V]) limitLifetime(key string, r *run[V], cancel context.CancelFunc, d time.Duration) {
 	t := c.clock.NewTimer(d)
 	go func() {
 		select {
 		case <-r.done:
 			t.Stop()
 		case <-t.C():
+			cancel()
 			c.table.abandon(key, r)
 			var zero V
 			r.release(zero, ErrFactoryTimeout)
@@ -104,13 +107,14 @@ func (c *Cache[V]) limitLifetime(key string, r *run[V], d time.Duration) {
 // execute calls factory and finishes r however the factory exits. A panic
 // would otherwise crash the program from a goroutine the caller does not own,
 // and leave every waiter blocked.
-func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory Factory[V], cfg entryConfig) {
+func (c *Cache[V]) execute(ctx context.Context, cancel context.CancelFunc, key string, r *run[V], factory Factory[V], cfg entryConfig) {
 	var (
 		v        V
 		err      error
 		returned bool
 	)
 	defer func() {
+		cancel()
 		if p := recover(); p != nil {
 			err = fmt.Errorf("shored: factory panicked: %v", p)
 		} else if !returned {

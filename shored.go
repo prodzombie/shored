@@ -44,6 +44,7 @@ type EntryOption func(*entryConfig)
 
 type entryConfig struct {
 	duration time.Duration
+	failSafe bool
 }
 
 // WithDuration sets how long the value stays in the cache.
@@ -58,7 +59,7 @@ func WithDuration(d time.Duration) EntryOption {
 // fallback. throttleDuration is how long a fallback value is then returned
 // without calling the factory again.
 func WithFailSafe(maxDuration, throttleDuration time.Duration) EntryOption {
-	return func(cfg *entryConfig) {}
+	return func(cfg *entryConfig) { cfg.failSafe = true }
 }
 
 type entry[V any] struct {
@@ -95,12 +96,18 @@ func New[V any](opts ...Option) *Cache[V] {
 	}
 }
 
-// newEntry builds the entry for value, applying opts on top of the cache's defaults.
-func (c *Cache[V]) newEntry(value V, opts []EntryOption) entry[V] {
+// resolve applies opts on top of the cache's defaults.
+func (c *Cache[V]) resolve(opts []EntryOption) entryConfig {
 	cfg := entryConfig{duration: c.defaultDuration}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
+	return cfg
+}
+
+// newEntry builds the entry for value, applying opts on top of the cache's defaults.
+func (c *Cache[V]) newEntry(value V, opts []EntryOption) entry[V] {
+	cfg := c.resolve(opts)
 	return entry[V]{
 		value:     value,
 		expiresAt: c.clock.Now().Add(cfg.duration),
@@ -216,7 +223,7 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, opts []EntryOpt
 	if err != nil {
 		var zero V
 		v = zero
-		if r.hasStale {
+		if r.hasStale && c.resolve(opts).failSafe {
 			v, err = r.stale.value, nil
 		}
 	}

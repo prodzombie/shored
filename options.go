@@ -32,15 +32,15 @@ func WithDefaultRunLifetime(d time.Duration) Option {
 type EntryOption func(*entryConfig)
 
 type entryConfig struct {
-	ttl                   time.Duration
-	staleIfError          bool
-	staleMaxAge           time.Duration
-	staleRetryAfter       time.Duration
-	fallbackAfter         time.Duration
-	timeout               time.Duration
-	runLifetime           time.Duration
-	cancelWhenAbandoned   bool
-	eagerRefreshThreshold float64
+	ttl                 time.Duration
+	staleIfError        bool
+	staleMaxAge         time.Duration
+	staleRetryAfter     time.Duration
+	fallbackAfter       time.Duration
+	timeout             time.Duration
+	runLifetime         time.Duration
+	cancelWhenAbandoned bool
+	refreshAfter        float64
 }
 
 // WithTTL sets how long the value stays in the cache.
@@ -78,12 +78,12 @@ func WithCancelWhenAbandoned() EntryOption {
 	return func(cfg *entryConfig) { cfg.cancelWhenAbandoned = true }
 }
 
-// WithEagerRefresh makes the stored value due for refresh once threshold, a
+// WithRefreshAfter makes the stored value due for refresh once threshold, a
 // fraction of its TTL, has elapsed. A GetOrSet hit on a due value
 // returns it at once and refreshes it in the background with its own factory.
 // A threshold outside (0, 1) means no eager refresh.
-func WithEagerRefresh(threshold float64) EntryOption {
-	return func(cfg *entryConfig) { cfg.eagerRefreshThreshold = threshold }
+func WithRefreshAfter(threshold float64) EntryOption {
+	return func(cfg *entryConfig) { cfg.refreshAfter = threshold }
 }
 
 // WithStaleIfError lets GetOrSet fall back to an expired value when the factory fails.

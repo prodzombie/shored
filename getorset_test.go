@@ -1456,3 +1456,43 @@ func TestEagerRefreshCompletesWhenJoinedCallerLeavesWithoutBackgroundCompletion(
 		t.Fatalf("Get after the refresh its only waiter left: got (%d, %t), want (2, true)", v, ok)
 	}
 }
+
+func TestHitAfterEagerRefreshOutlivedItsLifetimeDoesNotRefreshAgain(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	lifetime := 30 * time.Second
+	opts := []shored.EntryOption{
+		shored.WithDuration(10 * time.Minute),
+		shored.WithEagerRefresh(0.8),
+		shored.WithRunLifetime(lifetime),
+	}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	// The factory returns only once the run's lifetime cancels it.
+	untilCancelled := func(ctx context.Context) (int, error) {
+		<-ctx.Done()
+		return 0, ctx.Err()
+	}
+	if _, err := c.GetOrSet(ctx, "answer", untilCancelled, opts...); err != nil {
+		t.Fatalf("GetOrSet past the threshold: unexpected error: %v", err)
+	}
+	clock.Advance(lifetime)
+	receive(t, finished, "the refresh to end")
+
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 2, nil
+	}, opts...)
+
+	if err != nil || v != 1 {
+		t.Fatalf("GetOrSet after the refresh outlived its lifetime: got (%d, %v), want the cached (1, nil)", v, err)
+	}
+	// A run starts its lifetime timer before GetOrSet returns.
+	if n := clock.Pending(); n != 0 {
+		t.Fatalf("GetOrSet after the refresh outlived its lifetime started another: %d timers pending, want 0", n)
+	}
+}

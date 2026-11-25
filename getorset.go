@@ -130,12 +130,18 @@ func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], factory Fac
 
 // endAtLifetime ends r if its lifetime fires before r finishes: it cancels
 // the factory's context, unregisters r so the next caller starts a new run,
-// then releases the callers waiting on it with ErrFactoryTimeout.
+// then releases the callers waiting on it with ErrFactoryTimeout. An eager
+// refresh ended this way has failed, so it first stores what finish would
+// store for that failure: whichever of the two gets there first, the
+// outcome is the same.
 func (c *Cache[V]) endAtLifetime(key string, r *run[V]) {
 	select {
 	case <-r.done:
 	case <-r.lifetime.C():
 		r.cancel()
+		if e, ok := r.failedEager(c.clock.Now()); ok {
+			c.table.storeWhileRunning(key, r, e)
+		}
 		c.table.abandon(key, r)
 		var zero V
 		r.release(zero, ErrFactoryTimeout)
@@ -185,6 +191,20 @@ func (r *run[V]) fallback(now time.Time, cfg entryConfig) (entry[V], bool) {
 	if e.expiresAt.After(e.keepUntil) {
 		e.expiresAt = e.keepUntil
 	}
+	return e, true
+}
+
+// failedEager returns the entry to store when r fails at time now, if r is an
+// eager refresh: the value it refreshed, kept as it was but no longer due, so
+// a failing or hanging source is not called again on every hit. It reports
+// false when r is not eager or the value has expired: r then fails like any
+// other run.
+func (r *run[V]) failedEager(now time.Time) (entry[V], bool) {
+	if !r.eager || !r.stale.isFresh(now) {
+		return entry[V]{}, false
+	}
+	e := r.stale
+	e.eagerAt = time.Time{}
 	return e, true
 }
 
@@ -262,12 +282,8 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig
 	} else {
 		var zero V
 		v = zero
-		if now := c.clock.Now(); r.eager && r.stale.isFresh(now) {
-			// Keep the value as it was, but stop refreshing it eagerly, so
-			// a failing source is not called again on every hit. Once the
-			// value has expired, the run fails like any other.
-			e, store = r.stale, true
-			e.eagerAt = time.Time{}
+		if fe, ok := r.failedEager(c.clock.Now()); ok {
+			e, store = fe, true
 		} else if fb, ok := r.fallback(c.clock.Now(), cfg); ok {
 			e, store = fb, true
 		}

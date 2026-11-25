@@ -461,12 +461,12 @@ func TestHardTimeoutFailsWithErrFactoryTimeout(t *testing.T) {
 	}
 }
 
-func TestSoftTimeoutReturnsStaleFallback(t *testing.T) {
+func TestFallbackAfterReturnsStaleFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	ttl := time.Minute
-	softTimeout := 100 * time.Millisecond
+	fallbackAfter := 100 * time.Millisecond
 	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
@@ -476,23 +476,23 @@ func TestSoftTimeoutReturnsStaleFallback(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithSoftTimeout(softTimeout))
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithFallbackAfter(fallbackAfter))
 	waitForTimers(t, clock, 2)
 
-	clock.Advance(softTimeout)
-	r := receive(t, caller, "GetOrSet to return after the soft timeout")
+	clock.Advance(fallbackAfter)
+	r := receive(t, caller, "GetOrSet to return after the fallback delay")
 
 	if r.err != nil || r.value != 42 {
-		t.Fatalf("GetOrSet past the soft timeout: got (%d, %v), want stale (42, nil)", r.value, r.err)
+		t.Fatalf("GetOrSet past the fallback delay: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
 }
 
-func TestSoftTimeoutFallbackIsReusedByLaterCallers(t *testing.T) {
+func TestFallbackAfterFallbackIsReusedByLaterCallers(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	ttl := time.Minute
-	softTimeout := 100 * time.Millisecond
+	fallbackAfter := 100 * time.Millisecond
 	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
@@ -502,11 +502,11 @@ func TestSoftTimeoutFallbackIsReusedByLaterCallers(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	first := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithSoftTimeout(softTimeout))
+	first := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithFallbackAfter(fallbackAfter))
 	waitForTimers(t, clock, 2)
-	clock.Advance(softTimeout)
-	if r := receive(t, first, "GetOrSet to return after the soft timeout"); r.err != nil || r.value != 42 {
-		t.Fatalf("GetOrSet past the soft timeout: got (%d, %v), want stale (42, nil)", r.value, r.err)
+	clock.Advance(fallbackAfter)
+	if r := receive(t, first, "GetOrSet to return after the fallback delay"); r.err != nil || r.value != 42 {
+		t.Fatalf("GetOrSet past the fallback delay: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
 
 	second := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
@@ -532,7 +532,7 @@ func TestTimersAreStoppedWhenFactoryAnswersFirst(t *testing.T) {
 
 	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
 		return 7, nil
-	}, staleIfError, shored.WithSoftTimeout(100*time.Millisecond), shored.WithHardTimeout(time.Second))
+	}, staleIfError, shored.WithFallbackAfter(100*time.Millisecond), shored.WithHardTimeout(time.Second))
 	if err != nil || v != 7 {
 		t.Fatalf("GetOrSet with a fast factory: got (%d, %v), want (7, nil)", v, err)
 	}
@@ -569,21 +569,21 @@ func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
 	}
 }
 
-func TestSoftTimeoutIsIgnoredWithoutFallback(t *testing.T) {
+func TestFallbackAfterIsIgnoredWithoutFallback(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	softTimeout := 100 * time.Millisecond
+	fallbackAfter := 100 * time.Millisecond
 	g := newGate()
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithStaleIfError(time.Hour, 30*time.Second), shored.WithSoftTimeout(softTimeout), shored.WithHardTimeout(10*softTimeout))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithStaleIfError(time.Hour, 30*time.Second), shored.WithFallbackAfter(fallbackAfter), shored.WithHardTimeout(10*fallbackAfter))
 	waitForTimers(t, clock, 2)
 
-	clock.Advance(softTimeout)
+	clock.Advance(fallbackAfter)
 	close(g.release)
 	r := receive(t, caller, "GetOrSet to return the factory's value")
 
 	if r.err != nil || r.value != 7 {
-		t.Fatalf("GetOrSet past the soft timeout without a fallback: got (%d, %v), want the factory's (7, nil)", r.value, r.err)
+		t.Fatalf("GetOrSet past the fallback delay without a fallback: got (%d, %v), want the factory's (7, nil)", r.value, r.err)
 	}
 }
 
@@ -707,12 +707,12 @@ func TestExpireDuringRunIsNotUndone(t *testing.T) {
 	}
 }
 
-func TestSetDuringRunIsNotOverwrittenBySoftTimeoutFallback(t *testing.T) {
+func TestSetDuringRunIsNotOverwrittenByFallbackAfterFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	ttl := time.Minute
-	softTimeout := 100 * time.Millisecond
+	fallbackAfter := 100 * time.Millisecond
 	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
@@ -722,19 +722,19 @@ func TestSetDuringRunIsNotOverwrittenBySoftTimeoutFallback(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithSoftTimeout(softTimeout))
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithFallbackAfter(fallbackAfter))
 	waitForTimers(t, clock, 2)
 
 	if err := c.Set(ctx, "answer", 99); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(softTimeout)
+	clock.Advance(fallbackAfter)
 
-	if r := receive(t, caller, "GetOrSet to return after the soft timeout"); r.err != nil || r.value != 42 {
-		t.Fatalf("GetOrSet past the soft timeout: got (%d, %v), want its fallback (42, nil)", r.value, r.err)
+	if r := receive(t, caller, "GetOrSet to return after the fallback delay"); r.err != nil || r.value != 42 {
+		t.Fatalf("GetOrSet past the fallback delay: got (%d, %v), want its fallback (42, nil)", r.value, r.err)
 	}
 	if v, ok, _ := c.Get(ctx, "answer"); !ok || v != 99 {
-		t.Fatalf("Get after the soft timeout: got (%d, %t), want the newer (99, true)", v, ok)
+		t.Fatalf("Get after the fallback delay: got (%d, %t), want the newer (99, true)", v, ok)
 	}
 }
 
@@ -813,7 +813,7 @@ func TestNegativeHardTimeoutFailsAtOnce(t *testing.T) {
 	}
 }
 
-func TestNegativeSoftTimeoutReturnsFallbackAtOnce(t *testing.T) {
+func TestNegativeFallbackAfterReturnsFallbackAtOnce(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -827,15 +827,15 @@ func TestNegativeSoftTimeoutReturnsFallbackAtOnce(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithSoftTimeout(-time.Nanosecond))
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithFallbackAfter(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
 	if r.err != nil || r.value != 42 {
-		t.Fatalf("GetOrSet with a negative soft timeout: got (%d, %v), want stale (42, nil)", r.value, r.err)
+		t.Fatalf("GetOrSet with a negative fallback delay: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
 }
 
-func TestNegativeHardTimeoutWinsOverPositiveSoftTimeout(t *testing.T) {
+func TestNegativeHardTimeoutWinsOverPositiveFallbackAfter(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -850,11 +850,11 @@ func TestNegativeHardTimeoutWinsOverPositiveSoftTimeout(t *testing.T) {
 	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError,
-		shored.WithSoftTimeout(100*time.Millisecond), shored.WithHardTimeout(-time.Nanosecond))
+		shored.WithFallbackAfter(100*time.Millisecond), shored.WithHardTimeout(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
 	if r.err != nil || r.value != 42 {
-		t.Fatalf("GetOrSet with a negative hard and a positive soft timeout: got (%d, %v), want stale (42, nil)", r.value, r.err)
+		t.Fatalf("GetOrSet with a negative hard timeout and a positive fallback delay: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
 }
 
@@ -872,7 +872,7 @@ func TestZeroTimeoutsMeanNoTimeout(t *testing.T) {
 	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError,
-		shored.WithSoftTimeout(0), shored.WithHardTimeout(0))
+		shored.WithFallbackAfter(0), shored.WithHardTimeout(0))
 	receive(t, g.started, "the factory to start")
 	close(g.release)
 	r := receive(t, caller, "GetOrSet to return the factory's value")

@@ -36,7 +36,7 @@ type entryConfig struct {
 	staleIfError           bool
 	staleMaxAge            time.Duration
 	staleRetryAfter        time.Duration
-	softTimeout            time.Duration
+	fallbackAfter          time.Duration
 	hardTimeout            time.Duration
 	runLifetime            time.Duration
 	noBackgroundCompletion bool
@@ -48,11 +48,11 @@ func WithTTL(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.ttl = d }
 }
 
-// WithSoftTimeout makes GetOrSet stop waiting for the factory after d and
+// WithFallbackAfter makes GetOrSet stop waiting for the factory after d and
 // return the stale fallback instead. It applies only when there is a
-// fallback. Zero means no soft timeout; a negative d has already expired.
-func WithSoftTimeout(d time.Duration) EntryOption {
-	return func(cfg *entryConfig) { cfg.softTimeout = d }
+// fallback. Zero means no fallback delay; a negative d has already expired.
+func WithFallbackAfter(d time.Duration) EntryOption {
+	return func(cfg *entryConfig) { cfg.fallbackAfter = d }
 }
 
 // WithHardTimeout makes GetOrSet stop waiting for the factory after d and

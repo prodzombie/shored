@@ -85,6 +85,7 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 			return e.value, true, nil, false
 		}
 		fresh.stale, fresh.hasStale = e, true
+		fresh.eager = true
 		t.runs[key] = fresh
 		return e.value, true, fresh, true
 	}

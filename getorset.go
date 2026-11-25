@@ -58,6 +58,10 @@ type run[V any] struct {
 
 	// waiters counts the callers waiting for r, under the table's lock.
 	waiters int
+
+	// eager is set, before r is registered, when a hit started r to refresh
+	// stale, a value that was still fresh.
+	eager bool
 }
 
 // release records the result every caller waiting on r receives, and wakes
@@ -258,7 +262,12 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig
 	} else {
 		var zero V
 		v = zero
-		if fb, ok := r.fallback(c.clock.Now(), cfg); ok {
+		if r.eager {
+			// Keep the value as it was, but stop refreshing it eagerly, so
+			// a failing source is not called again on every hit.
+			e, store = r.stale, true
+			e.eagerAt = time.Time{}
+		} else if fb, ok := r.fallback(c.clock.Now(), cfg); ok {
 			e, store = fb, true
 		}
 	}

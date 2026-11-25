@@ -1334,3 +1334,32 @@ func TestMissAfterExpiryJoinsRunningEagerRefresh(t *testing.T) {
 		t.Fatalf("GetOrSet after expiry: got (%d, %v), want the refresh's (2, nil)", res.value, res.err)
 	}
 }
+
+func TestHitAfterFailedEagerRefreshDoesNotRefreshAgain(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	if _, err := c.GetOrSet(ctx, "answer", failingFactory, opts...); err != nil {
+		t.Fatalf("GetOrSet past the threshold: unexpected error: %v", err)
+	}
+	receive(t, finished, "the failed refresh to finish")
+
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 2, nil
+	}, opts...)
+
+	if err != nil || v != 1 {
+		t.Fatalf("GetOrSet after the failed refresh: got (%d, %v), want the cached (1, nil)", v, err)
+	}
+	// A run starts its lifetime timer before GetOrSet returns.
+	if n := clock.Pending(); n != 0 {
+		t.Fatalf("GetOrSet after the failed refresh started another: %d timers pending, want 0", n)
+	}
+}

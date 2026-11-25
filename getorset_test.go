@@ -1274,3 +1274,34 @@ func TestHitAtEagerThresholdDoesNotRefresh(t *testing.T) {
 		t.Fatalf("GetOrSet at the threshold started a refresh: %d timers pending, want 0", n)
 	}
 }
+
+func TestDueHitWhileRefreshRunsStartsNoSecondRun(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	refreshing := newGate()
+	defer func() {
+		close(refreshing.release)
+		receive(t, finished, "the refresh to finish")
+	}()
+	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(2, nil), opts...), "the first hit to return")
+	receive(t, refreshing.started, "the refresh to start")
+
+	// The refresh is still blocked: a hit that joined it would time out here.
+	res := receive(t, getOrSetAsync(ctx, c, "answer", newGate().factory(3, nil), opts...), "the second hit to return")
+
+	if res.err != nil || res.value != 1 {
+		t.Fatalf("second GetOrSet during the refresh: got (%d, %v), want the cached (1, nil)", res.value, res.err)
+	}
+	// Each run starts its lifetime timer before GetOrSet returns.
+	if n := clock.Pending(); n != 1 {
+		t.Fatalf("second GetOrSet during the refresh: %d timers pending, want 1, the running refresh's", n)
+	}
+}

@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// defaultDuration is how long a value stays in the cache when no duration is given.
-const defaultDuration = 30 * time.Second
+// defaultTTL is how long a value stays in the cache when no TTL is given.
+const defaultTTL = 30 * time.Second
 
 // defaultRunLifetime is how long a factory run can keep its key busy when no
 // lifetime is given.
@@ -17,7 +17,7 @@ const defaultRunLifetime = time.Minute
 // It is safe for concurrent use by multiple goroutines.
 type Cache[V any] struct {
 	clock              Clock
-	defaultDuration    time.Duration
+	defaultTTL         time.Duration
 	defaultRunLifetime time.Duration
 	table              *table[V]
 
@@ -32,13 +32,13 @@ type Cache[V any] struct {
 
 // New returns an empty cache.
 func New[V any](opts ...Option) *Cache[V] {
-	cfg := config{clock: realClock{}, defaultDuration: defaultDuration, defaultRunLifetime: defaultRunLifetime}
+	cfg := config{clock: realClock{}, defaultTTL: defaultTTL, defaultRunLifetime: defaultRunLifetime}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
 	return &Cache[V]{
 		clock:              cfg.clock,
-		defaultDuration:    cfg.defaultDuration,
+		defaultTTL:         cfg.defaultTTL,
 		defaultRunLifetime: cfg.defaultRunLifetime,
 		table:              newTable[V](),
 	}

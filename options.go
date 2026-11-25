@@ -7,7 +7,7 @@ type Option func(*config)
 
 type config struct {
 	clock              Clock
-	defaultDuration    time.Duration
+	defaultTTL         time.Duration
 	defaultRunLifetime time.Duration
 }
 
@@ -16,9 +16,9 @@ func WithClock(clock Clock) Option {
 	return func(cfg *config) { cfg.clock = clock }
 }
 
-// WithDefaultDuration sets how long values stay in the cache when Set is given no duration.
-func WithDefaultDuration(d time.Duration) Option {
-	return func(cfg *config) { cfg.defaultDuration = d }
+// WithDefaultTTL sets how long values stay in the cache when Set is given no TTL.
+func WithDefaultTTL(d time.Duration) Option {
+	return func(cfg *config) { cfg.defaultTTL = d }
 }
 
 // WithDefaultRunLifetime sets how long a factory run can keep its key busy
@@ -102,7 +102,7 @@ func WithFailSafe(maxDuration, throttleDuration time.Duration) EntryOption {
 
 // resolve applies opts on top of the cache's defaults.
 func (c *Cache[V]) resolve(opts []EntryOption) entryConfig {
-	cfg := entryConfig{ttl: c.defaultDuration, runLifetime: c.defaultRunLifetime}
+	cfg := entryConfig{ttl: c.defaultTTL, runLifetime: c.defaultRunLifetime}
 	for _, opt := range opts {
 		opt(&cfg)
 	}

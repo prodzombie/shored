@@ -40,7 +40,7 @@ func TestGetReturnsValueThatWasSet(t *testing.T) {
 	}
 }
 
-func TestValueExpiresAfterDefaultDuration(t *testing.T) {
+func TestValueExpiresAfterDefaultTTL(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -49,16 +49,16 @@ func TestValueExpiresAfterDefaultDuration(t *testing.T) {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 
-	duration := 30 * time.Second
+	ttl := 30 * time.Second
 
-	clock.Advance(duration)
+	clock.Advance(ttl)
 	if _, ok, _ := c.Get(ctx, "answer"); !ok {
-		t.Fatalf("Get at exactly %v: got miss, want hit", duration)
+		t.Fatalf("Get at exactly %v: got miss, want hit", ttl)
 	}
 
 	clock.Advance(time.Nanosecond)
 	if v, ok, _ := c.Get(ctx, "answer"); ok {
-		t.Fatalf("Get after %v: got hit with value %d, want miss", duration, v)
+		t.Fatalf("Get after %v: got hit with value %d, want miss", ttl, v)
 	}
 }
 
@@ -135,23 +135,23 @@ func TestConcurrentUseIsSafe(t *testing.T) {
 	wg.Wait()
 }
 
-func TestDefaultDurationGivenToNewReplacesBuiltInDefault(t *testing.T) {
+func TestDefaultTTLGivenToNewReplacesBuiltInDefault(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	duration := 2 * time.Minute
-	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultDuration(duration))
+	ttl := 2 * time.Minute
+	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultTTL(ttl))
 
 	if err := c.Set(ctx, "answer", 42); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 
-	clock.Advance(duration)
+	clock.Advance(ttl)
 	if _, ok, _ := c.Get(ctx, "answer"); !ok {
-		t.Fatalf("Get at exactly %v: got miss, want hit", duration)
+		t.Fatalf("Get at exactly %v: got miss, want hit", ttl)
 	}
 
 	clock.Advance(time.Nanosecond)
 	if v, ok, _ := c.Get(ctx, "answer"); ok {
-		t.Fatalf("Get after %v: got hit with value %d, want miss", duration, v)
+		t.Fatalf("Get after %v: got hit with value %d, want miss", ttl, v)
 	}
 }

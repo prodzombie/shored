@@ -40,6 +40,7 @@ type entryConfig struct {
 	hardTimeout              time.Duration
 	runLifetime              time.Duration
 	noBackgroundCompletion   bool
+	eagerRefreshThreshold    float64
 }
 
 // WithDuration sets how long the value stays in the cache.
@@ -75,6 +76,13 @@ func WithRunLifetime(d time.Duration) EntryOption {
 // finish in the background and cache its result.
 func WithoutBackgroundCompletion() EntryOption {
 	return func(cfg *entryConfig) { cfg.noBackgroundCompletion = true }
+}
+
+// WithEagerRefresh makes the stored value due for refresh once threshold, a
+// fraction of its duration, has elapsed. A GetOrSet hit on a due value
+// returns it at once and refreshes it in the background with its own factory.
+func WithEagerRefresh(threshold float64) EntryOption {
+	return func(cfg *entryConfig) { cfg.eagerRefreshThreshold = threshold }
 }
 
 // WithFailSafe lets GetOrSet fall back to an expired value when the factory fails.

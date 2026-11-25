@@ -12,6 +12,10 @@ type entry[V any] struct {
 	// serve as a fail-safe fallback. Without fail-safe it is the zero time,
 	// so the value is never a fallback.
 	keepUntil time.Time
+
+	// eagerAt is when the value becomes due for a refresh in the background.
+	// The zero time means the value is never refreshed eagerly.
+	eagerAt time.Time
 }
 
 // newEntry builds the entry for value under cfg, starting now.
@@ -24,7 +28,15 @@ func (c *Cache[V]) newEntry(value V, cfg entryConfig) entry[V] {
 	if cfg.failSafe {
 		e.keepUntil = now.Add(cfg.failSafeMaxDuration)
 	}
+	if cfg.eagerRefreshThreshold != 0 {
+		e.eagerAt = now.Add(time.Duration(float64(cfg.duration) * cfg.eagerRefreshThreshold))
+	}
 	return e
+}
+
+// isDue reports whether a hit on e at time now should refresh it.
+func (e entry[V]) isDue(now time.Time) bool {
+	return !e.eagerAt.IsZero()
 }
 
 // isFresh reports whether e can still be returned at time now.

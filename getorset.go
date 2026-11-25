@@ -85,12 +85,15 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 	if !started {
 		fresh.cancel() // fresh was not used.
 	}
-	if hit {
-		return v, nil
-	}
 	if started {
 		c.start(factoryCtx, key, r, factory, cfg)
-	} else if c.onJoin != nil {
+	}
+	if hit {
+		// A hit that started a run refreshes the value eagerly: the caller
+		// returns the value it found and does not wait.
+		return v, nil
+	}
+	if !started && c.onJoin != nil {
 		c.onJoin()
 	}
 	return c.await(ctx, key, r, cfg)

@@ -69,6 +69,9 @@ func (t *table[V]) expire(key string) {
 // as the new run, reporting whether it started it. fresh is fully set up
 // before any other caller can see it.
 //
+// A hit on a value that is due for an eager refresh also registers fresh, with
+// no caller waiting on it, and reports both hit and started.
+//
 // Checking for a value and joining or starting a run must be one step: a run
 // that finished in between would otherwise go unnoticed and the factory would
 // be called a second time.
@@ -77,7 +80,12 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 	defer t.mu.Unlock()
 	e, found := t.entries[key]
 	if found && e.isFresh(now) {
-		return e.value, true, nil, false
+		if !e.isDue(now) {
+			return e.value, true, nil, false
+		}
+		fresh.stale, fresh.hasStale = e, true
+		t.runs[key] = fresh
+		return e.value, true, fresh, true
 	}
 	if r, ok := t.runs[key]; ok {
 		r.waiters++

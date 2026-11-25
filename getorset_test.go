@@ -1224,3 +1224,30 @@ func TestFactoryIsCancelledWhenOnlyCallerContextEndsWithoutBackgroundCompletion(
 		t.Fatalf("factory context after its only caller's context ended: got error %v, want %v", err, context.Canceled)
 	}
 }
+
+func TestHitPastEagerThresholdReturnsCachedValueAndRefreshesInBackground(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	g := newGate()
+
+	// The factory is still blocked: a hit that waited for it would time out here.
+	res := receive(t, getOrSetAsync(ctx, c, "answer", g.factory(2, nil), opts...), "the hit to return")
+
+	if res.err != nil || res.value != 1 {
+		t.Fatalf("GetOrSet past the threshold: got (%d, %v), want the cached (1, nil)", res.value, res.err)
+	}
+	receive(t, g.started, "the refresh to start")
+	close(g.release)
+	receive(t, finished, "the refresh to finish")
+	if v, ok, _ := c.Get(ctx, "answer"); !ok || v != 2 {
+		t.Fatalf("Get after the refresh: got (%d, %t), want (2, true)", v, ok)
+	}
+}

@@ -56,7 +56,7 @@ func WithFallbackAfter(d time.Duration) CallOption {
 }
 
 // WithTimeout makes GetOrSet stop waiting for the factory after d and
-// return the stale fallback if there is one, or ErrFactoryTimeout.
+// return the stale fallback if there is one, or ErrLoadTimeout.
 // Zero means no timeout; a negative d has already expired.
 func WithTimeout(d time.Duration) CallOption {
 	return func(cfg *callConfig) { cfg.timeout = d }
@@ -65,7 +65,7 @@ func WithTimeout(d time.Duration) CallOption {
 // WithLoadLifetime limits how long the factory run started by this call can
 // keep its key busy. When d elapses, the factory's context is cancelled, the
 // next caller starts a new run, and callers still waiting are released with
-// ErrFactoryTimeout, or their stale fallback. It overrides the cache's
+// ErrLoadTimeout, or their stale fallback. It overrides the cache's
 // default. Zero means no limit; a negative d has already expired.
 func WithLoadLifetime(d time.Duration) CallOption {
 	return func(cfg *callConfig) { cfg.loadLifetime = d }

@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// ErrFactoryTimeout is returned by GetOrSet when the factory takes longer
+// ErrLoadTimeout is returned by GetOrSet when the factory takes longer
 // than the call's timeout.
-var ErrFactoryTimeout = errors.New("shored: factory timed out")
+var ErrLoadTimeout = errors.New("shored: load timed out")
 
 // alreadyExpired is closed, so receiving from it never blocks: it stands in
 // for the timer of a timeout that is negative, and so expired from the start.
@@ -130,7 +130,7 @@ func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], factory Fac
 
 // endAtLifetime ends r if its lifetime fires before r finishes: it cancels
 // the factory's context, unregisters r so the next caller starts a new run,
-// then releases the callers waiting on it with ErrFactoryTimeout. An eager
+// then releases the callers waiting on it with ErrLoadTimeout. An eager
 // refresh ended this way has failed, so it first stores what finish would
 // store for that failure: whichever of the two gets there first, the
 // outcome is the same.
@@ -144,7 +144,7 @@ func (c *Cache[V]) endAtLifetime(key string, r *run[V]) {
 		}
 		c.table.abandon(key, r)
 		var zero V
-		r.release(zero, ErrFactoryTimeout)
+		r.release(zero, ErrLoadTimeout)
 	}
 }
 
@@ -223,7 +223,7 @@ func (c *Cache[V]) timeout(r *run[V], cfg callConfig) time.Duration {
 
 // await returns the result of r, or gives up first if ctx ends or the
 // caller's own timeout in cfg elapses. On a timeout the caller gets the
-// stale fallback if there is one, and ErrFactoryTimeout otherwise.
+// stale fallback if there is one, and ErrLoadTimeout otherwise.
 func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callConfig) (V, error) {
 	// A nil channel never delivers, so without a timeout that case of the
 	// select can never be chosen. A negative timeout has already expired.
@@ -255,7 +255,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callCon
 		// Check again now: the max age may have passed while waiting.
 		e, ok := r.fallback(c.clock.Now(), cfg)
 		if !ok {
-			return zero, ErrFactoryTimeout
+			return zero, ErrLoadTimeout
 		}
 		c.table.storeWhileRunning(key, r, e)
 		return e.value, nil

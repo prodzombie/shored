@@ -443,7 +443,7 @@ func TestWithoutStaleIfErrorOnCallFactoryErrorIsReturned(t *testing.T) {
 	}
 }
 
-func TestTimeoutFailsWithErrFactoryTimeout(t *testing.T) {
+func TestTimeoutFailsWithErrLoadTimeout(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	timeout := 100 * time.Millisecond
@@ -456,8 +456,8 @@ func TestTimeoutFailsWithErrFactoryTimeout(t *testing.T) {
 	clock.Advance(timeout)
 	r := receive(t, caller, "GetOrSet to return after the timeout")
 
-	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	if !errors.Is(r.err, shored.ErrLoadTimeout) {
+		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 }
 
@@ -559,8 +559,8 @@ func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
 	waitForTimers(t, clock, 2)
 
 	clock.Advance(timeout)
-	if r := receive(t, joiner, "the joiner to time out"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("joiner past its timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	if r := receive(t, joiner, "the joiner to time out"); !errors.Is(r.err, shored.ErrLoadTimeout) {
+		t.Fatalf("joiner past its timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 
 	close(g.release)
@@ -623,8 +623,8 @@ func TestFactoryFinishingAfterTimeoutIsCached(t *testing.T) {
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(42, nil), shored.WithTimeout(timeout))
 	waitForTimers(t, clock, 2)
 	clock.Advance(timeout)
-	if r := receive(t, caller, "GetOrSet to return after the timeout"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	if r := receive(t, caller, "GetOrSet to return after the timeout"); !errors.Is(r.err, shored.ErrLoadTimeout) {
+		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 
 	close(g.release)
@@ -808,8 +808,8 @@ func TestNegativeTimeoutFailsAtOnce(t *testing.T) {
 	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(42, nil), shored.WithTimeout(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
-	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("GetOrSet with a negative timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	if !errors.Is(r.err, shored.ErrLoadTimeout) {
+		t.Fatalf("GetOrSet with a negative timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 }
 
@@ -895,8 +895,8 @@ func TestCallerIsReleasedWhenLoadLifetimeEnds(t *testing.T) {
 	clock.Advance(lifetime)
 	r := receive(t, caller, "GetOrSet to return when the run's lifetime ends")
 
-	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("GetOrSet on a run past its lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	if !errors.Is(r.err, shored.ErrLoadTimeout) {
+		t.Fatalf("GetOrSet on a run past its lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 }
 
@@ -1042,8 +1042,8 @@ func TestLoadLifetimeDefaultsToOneMinute(t *testing.T) {
 	clock.Advance(time.Minute)
 	r := receive(t, caller, "GetOrSet to return when the default lifetime ends")
 
-	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("GetOrSet on a run past the default lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	if !errors.Is(r.err, shored.ErrLoadTimeout) {
+		t.Fatalf("GetOrSet on a run past the default lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 }
 
@@ -1059,8 +1059,8 @@ func TestDefaultLoadLifetimeGivenToNewReplacesBuiltInDefault(t *testing.T) {
 	clock.Advance(lifetime)
 	r := receive(t, caller, "GetOrSet to return when the cache's default lifetime ends")
 
-	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("GetOrSet on a run past the cache's default lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	if !errors.Is(r.err, shored.ErrLoadTimeout) {
+		t.Fatalf("GetOrSet on a run past the cache's default lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 }
 
@@ -1102,8 +1102,8 @@ func TestNegativeLoadLifetimeEndsRunAtOnce(t *testing.T) {
 	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithLoadLifetime(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
-	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("GetOrSet with a negative lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	if !errors.Is(r.err, shored.ErrLoadTimeout) {
+		t.Fatalf("GetOrSet with a negative lifetime: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 }
 
@@ -1133,8 +1133,8 @@ func TestFactoryIsCancelledWhenOnlyCallerTimesOutWithCancelWhenAbandoned(t *test
 		shored.WithTimeout(timeout), shored.WithCancelWhenAbandoned())
 	waitForTimers(t, clock, 2)
 	clock.Advance(timeout)
-	if r := receive(t, caller, "GetOrSet to time out"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("GetOrSet past the timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+	if r := receive(t, caller, "GetOrSet to time out"); !errors.Is(r.err, shored.ErrLoadTimeout) {
+		t.Fatalf("GetOrSet past the timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 
 	if err := receive(t, cancelled, "the factory's context to be cancelled"); !errors.Is(err, context.Canceled) {

@@ -11,7 +11,7 @@
 - [x] Keep `Set`, `Delete` and `Expire` made during a factory run from being overwritten by it
 - [x] Pin edge cases of per-call options
 - [x] Eager refresh
-- [ ] Go-idiomatic names
+- [x] Go-idiomatic names
   - `Factory` -> `Loader`
   - `GetOrSet` -> `GetOrLoad`
   - `ErrFactoryTimeout` -> `ErrLoadTimeout`

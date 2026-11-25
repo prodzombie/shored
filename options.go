@@ -22,13 +22,13 @@ func WithDefaultTTL(d time.Duration) Option {
 }
 
 // WithDefaultLoadLifetime sets how long a loader run can keep its key busy
-// when GetOrSet is given no load lifetime. It is one minute unless set.
+// when GetOrLoad is given no load lifetime. It is one minute unless set.
 // Zero means no limit; a negative d has already expired.
 func WithDefaultLoadLifetime(d time.Duration) Option {
 	return func(cfg *config) { cfg.defaultLoadLifetime = d }
 }
 
-// CallOption configures a single call to Set or GetOrSet.
+// CallOption configures a single call to Set or GetOrLoad.
 type CallOption func(*callConfig)
 
 type callConfig struct {
@@ -48,14 +48,14 @@ func WithTTL(d time.Duration) CallOption {
 	return func(cfg *callConfig) { cfg.ttl = d }
 }
 
-// WithFallbackAfter makes GetOrSet stop waiting for the loader after d and
+// WithFallbackAfter makes GetOrLoad stop waiting for the loader after d and
 // return the stale fallback instead. It applies only when there is a
 // fallback. Zero means no fallback delay; a negative d has already expired.
 func WithFallbackAfter(d time.Duration) CallOption {
 	return func(cfg *callConfig) { cfg.fallbackAfter = d }
 }
 
-// WithTimeout makes GetOrSet stop waiting for the loader after d and
+// WithTimeout makes GetOrLoad stop waiting for the loader after d and
 // return the stale fallback if there is one, or ErrLoadTimeout.
 // Zero means no timeout; a negative d has already expired.
 func WithTimeout(d time.Duration) CallOption {
@@ -79,16 +79,16 @@ func WithCancelWhenAbandoned() CallOption {
 }
 
 // WithRefreshAfter makes the stored value due for refresh once threshold, a
-// fraction of its TTL, has elapsed. A GetOrSet hit on a due value
+// fraction of its TTL, has elapsed. A GetOrLoad hit on a due value
 // returns it at once and refreshes it in the background with its own loader.
 // A threshold outside (0, 1) means no eager refresh.
 func WithRefreshAfter(threshold float64) CallOption {
 	return func(cfg *callConfig) { cfg.refreshAfter = threshold }
 }
 
-// WithStaleIfError lets GetOrSet fall back to an expired value when the loader fails.
+// WithStaleIfError lets GetOrLoad fall back to an expired value when the loader fails.
 //
-// It must be given both when the value is stored and when GetOrSet is called.
+// It must be given both when the value is stored and when GetOrLoad is called.
 // maxAge is how long after being stored a value can still serve as a
 // fallback. retryAfter is how long a fallback value is then returned
 // without calling the loader again.

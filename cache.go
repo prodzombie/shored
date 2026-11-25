@@ -21,7 +21,7 @@ type Cache[V any] struct {
 	defaultLoadLifetime time.Duration
 	table               *table[V]
 
-	// onJoin, if set, is called when a GetOrSet call attaches to a loader
+	// onJoin, if set, is called when a GetOrLoad call attaches to a loader
 	// run that is already in progress. Only tests set it.
 	onJoin func()
 

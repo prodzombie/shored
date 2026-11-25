@@ -16,12 +16,12 @@ type result struct {
 	err   error
 }
 
-// getOrSetAsync calls GetOrSet on its own goroutine and delivers the result,
+// getOrLoadAsync calls GetOrLoad on its own goroutine and delivers the result,
 // so a test can act while the call is still waiting.
-func getOrSetAsync(ctx context.Context, c *shored.Cache[int], key string, loader shored.Loader[int], opts ...shored.CallOption) <-chan result {
+func getOrLoadAsync(ctx context.Context, c *shored.Cache[int], key string, loader shored.Loader[int], opts ...shored.CallOption) <-chan result {
 	ch := make(chan result, 1)
 	go func() {
-		v, err := c.GetOrSet(ctx, key, loader, opts...)
+		v, err := c.GetOrLoad(ctx, key, loader, opts...)
 		ch <- result{v, err}
 	}()
 	return ch

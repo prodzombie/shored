@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// ErrLoadTimeout is returned by GetOrSet when the loader takes longer
+// ErrLoadTimeout is returned by GetOrLoad when the loader takes longer
 // than the call's timeout.
 var ErrLoadTimeout = errors.New("shored: load timed out")
 
@@ -73,7 +73,7 @@ func (r *run[V]) release(v V, err error) {
 	})
 }
 
-// GetOrSet returns the value stored under key or, on a miss, the value produced by loader.
+// GetOrLoad returns the value stored under key or, on a miss, the value produced by loader.
 //
 // Concurrent misses on the same key share a single loader call, and every
 // caller receives its result. The run belongs to the caller that started it:
@@ -81,7 +81,7 @@ func (r *run[V]) release(v V, err error) {
 // stored, how long the run can last, whether it completes in the background,
 // and which stale fallback is stored when the loader fails. Each caller
 // applies its own timeouts and stale-if-error to what it returns.
-func (c *Cache[V]) GetOrSet(ctx context.Context, key string, loader Loader[V], opts ...CallOption) (V, error) {
+func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], opts ...CallOption) (V, error) {
 	cfg := c.resolve(opts)
 
 	fresh, loaderCtx := newRun[V](ctx, cfg)

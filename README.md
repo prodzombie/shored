@@ -11,6 +11,20 @@
 - [x] Keep `Set`, `Delete` and `Expire` made during a factory run from being overwritten by it
 - [x] Pin edge cases of per-call options
 - [ ] Eager refresh
+- [ ] Go-idiomatic names
+  - `Factory` -> `Loader`
+  - `GetOrSet` -> `GetOrLoad`
+  - `ErrFactoryTimeout` -> `ErrLoadTimeout`
+  - `WithDuration` -> `WithTTL`
+  - `WithDefaultDuration` -> `WithDefaultTTL`
+  - `WithFailSafe` -> `WithStaleIfError`
+  - `WithSoftTimeout` -> `WithFallbackAfter`
+  - `WithHardTimeout` -> `WithTimeout`
+  - `WithoutBackgroundCompletion` -> `WithCancelWhenAbandoned`
+  - `EntryOption` -> `CallOption`
+  - `WithEagerRefresh` -> `WithRefreshAfter`
+  - `WithRunLifetime` -> `WithLoadLifetime`
+  - `WithDefaultRunLifetime` -> `WithDefaultLoadLifetime`
 - [ ] Negative caching and jitter
 - [ ] Event hooks, and `Close` that waits for background work
 - [ ] Bounded capacity with eviction, and benchmarks

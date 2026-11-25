@@ -1305,3 +1305,32 @@ func TestDueHitWhileRefreshRunsStartsNoSecondRun(t *testing.T) {
 		t.Fatalf("second GetOrSet during the refresh: %d timers pending, want 1, the running refresh's", n)
 	}
 }
+
+func TestMissAfterExpiryJoinsRunningEagerRefresh(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	// No run lifetime, so the refresh outlives the value's expiry.
+	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultRunLifetime(0))
+	joined := make(chan struct{}, 1)
+	shored.OnJoin(c, func() { joined <- struct{}{} })
+	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	refreshing := newGate()
+	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(2, nil), opts...), "the hit to return")
+	receive(t, refreshing.started, "the refresh to start")
+	clock.Advance(2 * time.Minute)
+
+	miss := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
+		return 3, nil
+	}, opts...)
+	receive(t, joined, "the miss to join the refresh")
+	close(refreshing.release)
+	res := receive(t, miss, "the miss to return")
+
+	if res.err != nil || res.value != 2 {
+		t.Fatalf("GetOrSet after expiry: got (%d, %v), want the refresh's (2, nil)", res.value, res.err)
+	}
+}

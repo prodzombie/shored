@@ -1529,3 +1529,26 @@ func TestEagerRefreshByCallerWithoutOptionStoresValueThatIsNotEager(t *testing.T
 		t.Fatalf("GetOrSet at minute 18 refreshed a value stored without the option: %d timers pending, want 0", n)
 	}
 }
+
+func TestNegativeEagerThresholdNeverRefreshes(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(-0.5)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(time.Minute)
+
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 2, nil
+	}, opts...)
+
+	if err != nil || v != 1 {
+		t.Fatalf("GetOrSet with a negative threshold: got (%d, %v), want the cached (1, nil)", v, err)
+	}
+	// A run starts its lifetime timer before GetOrSet returns.
+	if n := clock.Pending(); n != 0 {
+		t.Fatalf("GetOrSet with a negative threshold started a refresh: %d timers pending, want 0", n)
+	}
+}

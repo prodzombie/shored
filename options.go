@@ -81,6 +81,7 @@ func WithoutBackgroundCompletion() EntryOption {
 // WithEagerRefresh makes the stored value due for refresh once threshold, a
 // fraction of its duration, has elapsed. A GetOrSet hit on a due value
 // returns it at once and refreshes it in the background with its own factory.
+// A threshold outside (0, 1) means no eager refresh.
 func WithEagerRefresh(threshold float64) EntryOption {
 	return func(cfg *entryConfig) { cfg.eagerRefreshThreshold = threshold }
 }

@@ -28,7 +28,9 @@ func (c *Cache[V]) newEntry(value V, cfg entryConfig) entry[V] {
 	if cfg.failSafe {
 		e.keepUntil = now.Add(cfg.failSafeMaxDuration)
 	}
-	if cfg.eagerRefreshThreshold != 0 {
+	// A threshold of 1 or more needs no check: the value would be due only
+	// after it expired, so a hit never finds it due.
+	if cfg.eagerRefreshThreshold > 0 {
 		e.eagerAt = now.Add(time.Duration(float64(cfg.duration) * cfg.eagerRefreshThreshold))
 	}
 	return e

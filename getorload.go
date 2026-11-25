@@ -50,8 +50,8 @@ type run[V any] struct {
 	// caller sees it still pending once it has its answer.
 	lifetime Timer
 
-	// cancel cancels the loader's context. cancelWhenAbandoned means a
-	// caller that stops waiting cancels it. Both are set before r is
+	// cancel cancels the loader's context. cancelWhenAbandoned means the
+	// last caller to stop waiting cancels it. Both are set before r is
 	// registered, so every caller sees them.
 	cancel              context.CancelFunc
 	cancelWhenAbandoned bool

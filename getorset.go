@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// ErrLoadTimeout is returned by GetOrSet when the factory takes longer
+// ErrLoadTimeout is returned by GetOrSet when the loader takes longer
 // than the call's timeout.
 var ErrLoadTimeout = errors.New("shored: load timed out")
 
@@ -20,19 +20,19 @@ var alreadyExpired = func() <-chan time.Time {
 	return ch
 }()
 
-// Factory produces the value for a key that is missing from the cache.
-type Factory[V any] func(ctx context.Context) (V, error)
+// Loader produces the value for a key that is missing from the cache.
+type Loader[V any] func(ctx context.Context) (V, error)
 
-// run is one factory call in progress for a key. Callers that miss on the
+// run is one loader call in progress for a key. Callers that miss on the
 // same key while it runs wait for its result instead of calling their own
-// factory. value and err are written before done is closed and only read after.
+// loader. value and err are written before done is closed and only read after.
 type run[V any] struct {
 	done  chan struct{}
 	value V
 	err   error
 
 	// stale is the expired entry found when the run started, if any. It is
-	// the fallback used by stale-if-error when the factory fails.
+	// the fallback used by stale-if-error when the loader fails.
 	stale    entry[V]
 	hasStale bool
 
@@ -41,16 +41,16 @@ type run[V any] struct {
 	// so the newer write is kept.
 	superseded bool
 
-	// released guards closing done: both the factory finishing and the run's
+	// released guards closing done: both the loader finishing and the run's
 	// lifetime ending try to release r, and only the first one counts.
 	released sync.Once
 
 	// lifetime, if set, ends r when it fires. It is created before the
-	// factory starts and stopped by finish before r is released, so no
+	// loader starts and stopped by finish before r is released, so no
 	// caller sees it still pending once it has its answer.
 	lifetime Timer
 
-	// cancel cancels the factory's context. cancelWhenAbandoned means a
+	// cancel cancels the loader's context. cancelWhenAbandoned means a
 	// caller that stops waiting cancels it. Both are set before r is
 	// registered, so every caller sees them.
 	cancel              context.CancelFunc
@@ -73,24 +73,24 @@ func (r *run[V]) release(v V, err error) {
 	})
 }
 
-// GetOrSet returns the value stored under key or, on a miss, the value produced by factory.
+// GetOrSet returns the value stored under key or, on a miss, the value produced by loader.
 //
-// Concurrent misses on the same key share a single factory call, and every
+// Concurrent misses on the same key share a single loader call, and every
 // caller receives its result. The run belongs to the caller that started it:
-// only its factory is called, and only its options set how long the value is
+// only its loader is called, and only its options set how long the value is
 // stored, how long the run can last, whether it completes in the background,
-// and which stale fallback is stored when the factory fails. Each caller
+// and which stale fallback is stored when the loader fails. Each caller
 // applies its own timeouts and stale-if-error to what it returns.
-func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...CallOption) (V, error) {
+func (c *Cache[V]) GetOrSet(ctx context.Context, key string, loader Loader[V], opts ...CallOption) (V, error) {
 	cfg := c.resolve(opts)
 
-	fresh, factoryCtx := newRun[V](ctx, cfg)
+	fresh, loaderCtx := newRun[V](ctx, cfg)
 	v, hit, r, started := c.table.acquire(key, c.clock.Now(), fresh)
 	if !started {
 		fresh.cancel() // fresh was not used.
 	}
 	if started {
-		c.start(factoryCtx, key, r, factory, cfg)
+		c.start(loaderCtx, key, r, loader, cfg)
 	}
 	if hit {
 		// A hit that started a run refreshes the value eagerly: the caller
@@ -104,32 +104,32 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 }
 
 // newRun returns a run that is ready to be registered, and the context its
-// factory will receive.
+// loader will receive.
 //
 // That context keeps the caller's values but not its cancellation, so that a
-// caller giving up does not stop the factory: its result is still cached for
+// caller giving up does not stop the loader: its result is still cached for
 // the next caller. Only the run itself cancels it: when its lifetime ends, or
 // when its callers all stop waiting under WithCancelWhenAbandoned.
 func newRun[V any](ctx context.Context, cfg callConfig) (*run[V], context.Context) {
-	factoryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	loaderCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r := &run[V]{done: make(chan struct{}), cancel: cancel, cancelWhenAbandoned: cfg.cancelWhenAbandoned}
-	return r, factoryCtx
+	return r, loaderCtx
 }
 
-// start launches r, which the table has just registered: it calls factory
+// start launches r, which the table has just registered: it calls loader
 // with ctx on its own goroutine and, if cfg limits the run's lifetime, starts
 // that timer first. It does not wait for the result.
-func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], factory Factory[V], cfg callConfig) {
+func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], loader Loader[V], cfg callConfig) {
 	// A negative lifetime has already expired: its timer fires at once.
 	if cfg.loadLifetime != 0 {
 		r.lifetime = c.clock.NewTimer(cfg.loadLifetime)
 		go c.endAtLifetime(key, r)
 	}
-	go c.execute(ctx, key, r, factory, cfg)
+	go c.execute(ctx, key, r, loader, cfg)
 }
 
 // endAtLifetime ends r if its lifetime fires before r finishes: it cancels
-// the factory's context, unregisters r so the next caller starts a new run,
+// the loader's context, unregisters r so the next caller starts a new run,
 // then releases the callers waiting on it with ErrLoadTimeout. An eager
 // refresh ended this way has failed, so it first stores what finish would
 // store for that failure: whichever of the two gets there first, the
@@ -148,10 +148,10 @@ func (c *Cache[V]) endAtLifetime(key string, r *run[V]) {
 	}
 }
 
-// execute calls factory and finishes r however the factory exits. A panic
+// execute calls loader and finishes r however the loader exits. A panic
 // would otherwise crash the program from a goroutine the caller does not own,
 // and leave every waiter blocked.
-func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory Factory[V], cfg callConfig) {
+func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], loader Loader[V], cfg callConfig) {
 	var (
 		v        V
 		err      error
@@ -160,24 +160,24 @@ func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory F
 	defer func() {
 		r.cancel()
 		if p := recover(); p != nil {
-			err = fmt.Errorf("shored: factory panicked: %v", p)
+			err = fmt.Errorf("shored: loader panicked: %v", p)
 		} else if !returned {
-			// The factory called runtime.Goexit, for example through t.FailNow.
-			err = errors.New("shored: factory exited without returning")
+			// The loader called runtime.Goexit, for example through t.FailNow.
+			err = errors.New("shored: loader exited without returning")
 		}
 		c.finish(key, r, v, err, cfg)
 	}()
-	v, err = factory(ctx)
+	v, err = loader(ctx)
 	returned = true
 }
 
 // hasFallback reports whether, at time now and under cfg, r's stale value can
-// stand in for the factory's result.
+// stand in for the loader's result.
 func (r *run[V]) hasFallback(now time.Time, cfg callConfig) bool {
 	return cfg.staleIfError && r.hasStale && r.stale.isKept(now)
 }
 
-// fallback returns the entry to store and serve in place of the factory's
+// fallback returns the entry to store and serve in place of the loader's
 // result, and reports whether there is one. It is r's stale entry, fresh
 // again for the retry-after duration so a failing or slow source is not called
 // on every request. Its max age is kept and caps the retry-after window:
@@ -263,7 +263,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callCon
 }
 
 // leave counts the caller out of r and, if that abandoned r, cancels its
-// factory. The table decides; the cache acts on it outside the table's lock.
+// loader. The table decides; the cache acts on it outside the table's lock.
 func (c *Cache[V]) leave(key string, r *run[V]) {
 	if c.table.leave(key, r) {
 		r.cancel()
@@ -273,7 +273,7 @@ func (c *Cache[V]) leave(key string, r *run[V]) {
 // finish records the result of r, stores what the caller that started r asked
 // for (the value on success, the stale fallback on failure), and releases
 // every caller waiting on r. cfg is that starting caller's configuration.
-// The factory's error is kept, so each caller can apply its own stale-if-error.
+// The loader's error is kept, so each caller can apply its own stale-if-error.
 func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg callConfig) {
 	var e entry[V]
 	store := err == nil

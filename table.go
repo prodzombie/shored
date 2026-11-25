@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// table holds the cache's entries and its factory runs in progress behind one
+// table holds the cache's entries and its loader runs in progress behind one
 // lock. Every step that must see both maps at once is a single method, so
 // each such step is atomic by construction.
 type table[V any] struct {
@@ -74,7 +74,7 @@ func (t *table[V]) expire(key string) {
 // already in progress for key.
 //
 // Checking for a value and joining or starting a run must be one step: a run
-// that finished in between would otherwise go unnoticed and the factory would
+// that finished in between would otherwise go unnoticed and the loader would
 // be called a second time.
 func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, hit bool, r *run[V], started bool) {
 	t.mu.Lock()
@@ -105,7 +105,7 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 // leave records that a caller stopped waiting for r before its result. When
 // the last one leaves a run that cancels when abandoned, r is abandoned, so
 // the next caller starts a new run. It reports whether it abandoned r: the
-// caller must then cancel r's factory.
+// caller must then cancel r's loader.
 //
 // Counting the caller out and abandoning r must be one step: a caller
 // arriving in between would join a run that is about to be cancelled.
@@ -124,7 +124,7 @@ func (t *table[V]) leave(key string, r *run[V]) (abandoned bool) {
 // superseded by a newer write.
 //
 // Storing the value and removing the run must be one step: a caller arriving
-// in between would find neither and call the factory again.
+// in between would find neither and call the loader again.
 func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

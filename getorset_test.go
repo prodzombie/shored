@@ -13,7 +13,7 @@ import (
 	"github.com/prodzombie/shored/fakeclock"
 )
 
-func TestGetOrSetReturnsFactoryValueOnMiss(t *testing.T) {
+func TestGetOrSetReturnsLoaderValueOnMiss(t *testing.T) {
 	c := shored.New[int]()
 
 	v, err := c.GetOrSet(context.Background(), "answer", func(ctx context.Context) (int, error) {
@@ -28,17 +28,17 @@ func TestGetOrSetReturnsFactoryValueOnMiss(t *testing.T) {
 	}
 }
 
-func TestGetOrSetReturnsFactoryErrorAndCachesNothing(t *testing.T) {
+func TestGetOrSetReturnsLoaderErrorAndCachesNothing(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int]()
-	errFactory := errors.New("database down")
+	errLoader := errors.New("database down")
 
 	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-		return 7, errFactory
+		return 7, errLoader
 	})
 
-	if !errors.Is(err, errFactory) {
-		t.Fatalf("GetOrSet: got error %v, want %v", err, errFactory)
+	if !errors.Is(err, errLoader) {
+		t.Fatalf("GetOrSet: got error %v, want %v", err, errLoader)
 	}
 	if v != 0 {
 		t.Fatalf("GetOrSet: got value %d alongside an error, want the zero value", v)
@@ -48,7 +48,7 @@ func TestGetOrSetReturnsFactoryErrorAndCachesNothing(t *testing.T) {
 	}
 }
 
-func TestGetOrSetStoresFactoryValue(t *testing.T) {
+func TestGetOrSetStoresLoaderValue(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int]()
 
@@ -87,7 +87,7 @@ func TestTTLGivenToGetOrSetAppliesToStoredValue(t *testing.T) {
 	}
 }
 
-func TestGetOrSetReturnsCachedValueWithoutCallingFactory(t *testing.T) {
+func TestGetOrSetReturnsCachedValueWithoutCallingLoader(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int]()
 
@@ -96,7 +96,7 @@ func TestGetOrSetReturnsCachedValueWithoutCallingFactory(t *testing.T) {
 	}
 
 	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-		t.Error("factory called on a hit")
+		t.Error("loader called on a hit")
 		return 0, nil
 	})
 
@@ -108,7 +108,7 @@ func TestGetOrSetReturnsCachedValueWithoutCallingFactory(t *testing.T) {
 	}
 }
 
-func TestConcurrentMissesShareOneFactoryRun(t *testing.T) {
+func TestConcurrentMissesShareOneLoaderRun(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int]()
 	joined := make(chan struct{}, 1)
@@ -124,13 +124,13 @@ func TestConcurrentMissesShareOneFactoryRun(t *testing.T) {
 		<-release
 		return 42, nil
 	})
-	receive(t, started, "the first factory to start")
+	receive(t, started, "the first loader to start")
 
 	second := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
 		calls.Add(1)
 		return 0, nil
 	})
-	receive(t, joined, "the second caller to join the running factory")
+	receive(t, joined, "the second caller to join the running loader")
 	close(release)
 
 	for _, r := range []result{receive(t, first, "the first result"), receive(t, second, "the second result")} {
@@ -139,11 +139,11 @@ func TestConcurrentMissesShareOneFactoryRun(t *testing.T) {
 		}
 	}
 	if n := calls.Load(); n != 1 {
-		t.Errorf("factory calls: got %d, want 1", n)
+		t.Errorf("loader calls: got %d, want 1", n)
 	}
 }
 
-func TestPanickingFactoryReturnsErrorAndNextCallRetries(t *testing.T) {
+func TestPanickingLoaderReturnsErrorAndNextCallRetries(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int]()
 
@@ -151,7 +151,7 @@ func TestPanickingFactoryReturnsErrorAndNextCallRetries(t *testing.T) {
 		panic("boom")
 	})
 	if err == nil || !strings.Contains(err.Error(), "boom") {
-		t.Fatalf("GetOrSet with panicking factory: got error %v, want one mentioning %q", err, "boom")
+		t.Fatalf("GetOrSet with panicking loader: got error %v, want one mentioning %q", err, "boom")
 	}
 
 	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
@@ -162,7 +162,7 @@ func TestPanickingFactoryReturnsErrorAndNextCallRetries(t *testing.T) {
 	}
 }
 
-func TestFactoryExitingWithoutReturningIsAFailure(t *testing.T) {
+func TestLoaderExitingWithoutReturningIsAFailure(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int]()
 
@@ -171,7 +171,7 @@ func TestFactoryExitingWithoutReturningIsAFailure(t *testing.T) {
 		return 7, nil
 	})
 	if err == nil {
-		t.Fatalf("GetOrSet with a factory that called Goexit: got (%d, nil), want an error", v)
+		t.Fatalf("GetOrSet with a loader that called Goexit: got (%d, nil), want an error", v)
 	}
 
 	v, err = c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
@@ -184,7 +184,7 @@ func TestFactoryExitingWithoutReturningIsAFailure(t *testing.T) {
 
 type traceIDKey struct{}
 
-func TestFactoryContextKeepsCallerValuesButNotCancellation(t *testing.T) {
+func TestLoaderContextKeepsCallerValuesButNotCancellation(t *testing.T) {
 	c := shored.New[int]()
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), traceIDKey{}, "trace-1"))
 	defer cancel()
@@ -203,30 +203,30 @@ func TestFactoryContextKeepsCallerValuesButNotCancellation(t *testing.T) {
 		observed <- observation{err: ctx.Err(), traceID: ctx.Value(traceIDKey{})}
 		return 42, nil
 	})
-	receive(t, started, "the factory to start")
+	receive(t, started, "the loader to start")
 
 	cancel()
 	receive(t, caller, "the cancelled caller to return")
 	close(release)
 
-	o := receive(t, observed, "the factory to report its context")
+	o := receive(t, observed, "the loader to report its context")
 	if o.err != nil {
-		t.Errorf("factory context: got error %v after the caller was cancelled, want nil", o.err)
+		t.Errorf("loader context: got error %v after the caller was cancelled, want nil", o.err)
 	}
 	if o.traceID != "trace-1" {
-		t.Errorf("factory context value: got %v, want %q", o.traceID, "trace-1")
+		t.Errorf("loader context value: got %v, want %q", o.traceID, "trace-1")
 	}
 }
 
-func TestCancelledCallerReturnsWhileFactoryFinishesAndCaches(t *testing.T) {
+func TestCancelledCallerReturnsWhileLoaderFinishesAndCaches(t *testing.T) {
 	c := shored.New[int]()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	g := newGate()
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(42, nil))
-	receive(t, g.started, "the factory to start")
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(42, nil))
+	receive(t, g.started, "the loader to start")
 
 	cancel()
 	r := receive(t, caller, "the cancelled caller to return")
@@ -236,7 +236,7 @@ func TestCancelledCallerReturnsWhileFactoryFinishesAndCaches(t *testing.T) {
 
 	close(g.release)
 	v, err := c.GetOrSet(context.Background(), "answer", func(ctx context.Context) (int, error) {
-		t.Error("follow-up factory called: the abandoned run's value was not cached")
+		t.Error("follow-up loader called: the abandoned run's value was not cached")
 		return 0, nil
 	})
 	if err != nil || v != 42 {
@@ -244,7 +244,7 @@ func TestCancelledCallerReturnsWhileFactoryFinishesAndCaches(t *testing.T) {
 	}
 }
 
-func TestStaleIfErrorServesStaleValueWhenFactoryFails(t *testing.T) {
+func TestStaleIfErrorServesStaleValueWhenLoaderFails(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -256,10 +256,10 @@ func TestStaleIfErrorServesStaleValueWhenFactoryFails(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	v, err := c.GetOrSet(ctx, "answer", failingFactory, staleIfError)
+	v, err := c.GetOrSet(ctx, "answer", failingLoader, staleIfError)
 
 	if err != nil || v != 42 {
-		t.Fatalf("GetOrSet with failing factory: got (%d, %v), want stale (42, nil)", v, err)
+		t.Fatalf("GetOrSet with failing loader: got (%d, %v), want stale (42, nil)", v, err)
 	}
 }
 
@@ -283,10 +283,10 @@ func TestExpiredValueIsAStaleFallback(t *testing.T) {
 	}, staleIfError)
 
 	if !called {
-		t.Errorf("factory not called after Expire, want the value treated as expired")
+		t.Errorf("loader not called after Expire, want the value treated as expired")
 	}
 	if err != nil || v != 42 {
-		t.Fatalf("GetOrSet after Expire with failing factory: got (%d, %v), want stale (42, nil)", v, err)
+		t.Fatalf("GetOrSet after Expire with failing loader: got (%d, %v), want stale (42, nil)", v, err)
 	}
 }
 
@@ -302,7 +302,7 @@ func TestExpiredValueStoredWithoutStaleIfErrorIsNotAFallback(t *testing.T) {
 		t.Fatalf("Expire: unexpected error: %v", err)
 	}
 
-	v, err := c.GetOrSet(ctx, "answer", failingFactory, shored.WithStaleIfError(time.Hour, 30*time.Second))
+	v, err := c.GetOrSet(ctx, "answer", failingLoader, shored.WithStaleIfError(time.Hour, 30*time.Second))
 
 	if !errors.Is(err, errDatabaseDown) {
 		t.Fatalf("GetOrSet after expiring a value stored without stale-if-error: got (%d, %v), want error %v", v, err, errDatabaseDown)
@@ -321,13 +321,13 @@ func TestStaleFallbackIsReusedForRetryAfter(t *testing.T) {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(ttl + time.Nanosecond)
-	if v, err := c.GetOrSet(ctx, "answer", failingFactory, staleIfError); err != nil || v != 42 {
+	if v, err := c.GetOrSet(ctx, "answer", failingLoader, staleIfError); err != nil || v != 42 {
 		t.Fatalf("GetOrSet falling back to the stale value: got (%d, %v), want stale (42, nil)", v, err)
 	}
 
 	clock.Advance(retryAfter)
 	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-		t.Errorf("factory called %v after falling back, want the fallback reused", retryAfter)
+		t.Errorf("loader called %v after falling back, want the fallback reused", retryAfter)
 		return 0, nil
 	}, staleIfError)
 	if err != nil || v != 42 {
@@ -355,12 +355,12 @@ func TestStaleFallbackDoesNotExtendMaxAge(t *testing.T) {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(ttl + time.Nanosecond)
-	if v, err := c.GetOrSet(ctx, "answer", failingFactory, staleIfError); err != nil || v != 42 {
+	if v, err := c.GetOrSet(ctx, "answer", failingLoader, staleIfError); err != nil || v != 42 {
 		t.Fatalf("GetOrSet falling back to the stale value: got (%d, %v), want stale (42, nil)", v, err)
 	}
 
 	clock.Advance(maxAge - ttl)
-	v, err := c.GetOrSet(ctx, "answer", failingFactory, staleIfError)
+	v, err := c.GetOrSet(ctx, "answer", failingLoader, staleIfError)
 
 	if !errors.Is(err, errDatabaseDown) {
 		t.Fatalf("GetOrSet past the original max age: got (%d, %v), want error %v", v, err, errDatabaseDown)
@@ -378,7 +378,7 @@ func TestRetryAfterWindowEndsWithMaxAge(t *testing.T) {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(maxAge - 10*time.Second)
-	if v, err := c.GetOrSet(ctx, "answer", failingFactory, staleIfError); err != nil || v != 42 {
+	if v, err := c.GetOrSet(ctx, "answer", failingLoader, staleIfError); err != nil || v != 42 {
 		t.Fatalf("GetOrSet falling back to the stale value: got (%d, %v), want stale (42, nil)", v, err)
 	}
 
@@ -400,7 +400,7 @@ func TestValueIsNotAFallbackAfterMaxAge(t *testing.T) {
 	}
 	clock.Advance(maxAge + time.Nanosecond)
 
-	v, err := c.GetOrSet(ctx, "answer", failingFactory, staleIfError)
+	v, err := c.GetOrSet(ctx, "answer", failingLoader, staleIfError)
 
 	if !errors.Is(err, errDatabaseDown) {
 		t.Fatalf("GetOrSet after max age: got (%d, %v), want error %v", v, err, errDatabaseDown)
@@ -418,14 +418,14 @@ func TestValueStoredWithoutStaleIfErrorIsNotAFallback(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	v, err := c.GetOrSet(ctx, "answer", failingFactory, shored.WithStaleIfError(time.Hour, 30*time.Second))
+	v, err := c.GetOrSet(ctx, "answer", failingLoader, shored.WithStaleIfError(time.Hour, 30*time.Second))
 
 	if !errors.Is(err, errDatabaseDown) {
 		t.Fatalf("GetOrSet with stale-if-error on a value stored without it: got (%d, %v), want error %v", v, err, errDatabaseDown)
 	}
 }
 
-func TestWithoutStaleIfErrorOnCallFactoryErrorIsReturned(t *testing.T) {
+func TestWithoutStaleIfErrorOnCallLoaderErrorIsReturned(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -436,7 +436,7 @@ func TestWithoutStaleIfErrorOnCallFactoryErrorIsReturned(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	v, err := c.GetOrSet(ctx, "answer", failingFactory)
+	v, err := c.GetOrSet(ctx, "answer", failingLoader)
 
 	if !errors.Is(err, errDatabaseDown) {
 		t.Fatalf("GetOrSet without stale-if-error: got (%d, %v), want error %v", v, err, errDatabaseDown)
@@ -450,14 +450,14 @@ func TestTimeoutFailsWithErrLoadTimeout(t *testing.T) {
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(42, nil), shored.WithTimeout(timeout))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.loader(42, nil), shored.WithTimeout(timeout))
 	waitForTimers(t, clock, 2)
 
 	clock.Advance(timeout)
 	r := receive(t, caller, "GetOrSet to return after the timeout")
 
 	if !errors.Is(r.err, shored.ErrLoadTimeout) {
-		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
+		t.Fatalf("GetOrSet with a slow loader: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 }
 
@@ -476,7 +476,7 @@ func TestFallbackAfterReturnsStaleFallback(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithFallbackAfter(fallbackAfter))
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil), staleIfError, shored.WithFallbackAfter(fallbackAfter))
 	waitForTimers(t, clock, 2)
 
 	clock.Advance(fallbackAfter)
@@ -502,7 +502,7 @@ func TestFallbackAfterFallbackIsReusedByLaterCallers(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	first := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithFallbackAfter(fallbackAfter))
+	first := getOrSetAsync(ctx, c, "answer", g.loader(7, nil), staleIfError, shored.WithFallbackAfter(fallbackAfter))
 	waitForTimers(t, clock, 2)
 	clock.Advance(fallbackAfter)
 	if r := receive(t, first, "GetOrSet to return after the fallback delay"); r.err != nil || r.value != 42 {
@@ -510,15 +510,15 @@ func TestFallbackAfterFallbackIsReusedByLaterCallers(t *testing.T) {
 	}
 
 	second := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
-		t.Error("second factory called while the fallback should be reused")
+		t.Error("second loader called while the fallback should be reused")
 		return 0, nil
 	}, staleIfError)
 	if r := receive(t, second, "the second GetOrSet to reuse the fallback"); r.err != nil || r.value != 42 {
-		t.Fatalf("second GetOrSet while the factory runs: got (%d, %v), want stale (42, nil)", r.value, r.err)
+		t.Fatalf("second GetOrSet while the loader runs: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
 }
 
-func TestTimersAreStoppedWhenFactoryAnswersFirst(t *testing.T) {
+func TestTimersAreStoppedWhenLoaderAnswersFirst(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -534,7 +534,7 @@ func TestTimersAreStoppedWhenFactoryAnswersFirst(t *testing.T) {
 		return 7, nil
 	}, staleIfError, shored.WithFallbackAfter(100*time.Millisecond), shored.WithTimeout(time.Second))
 	if err != nil || v != 7 {
-		t.Fatalf("GetOrSet with a fast factory: got (%d, %v), want (7, nil)", v, err)
+		t.Fatalf("GetOrSet with a fast loader: got (%d, %v), want (7, nil)", v, err)
 	}
 
 	if got := clock.Pending(); got != 0 {
@@ -549,11 +549,11 @@ func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
 	timeout := 100 * time.Millisecond
 	g := newGate()
 
-	first := getOrSetAsync(ctx, c, "answer", g.factory(42, nil))
-	receive(t, g.started, "the first factory to start")
+	first := getOrSetAsync(ctx, c, "answer", g.loader(42, nil))
+	receive(t, g.started, "the first loader to start")
 
 	joiner := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
-		t.Error("joiner's factory called while a run is in progress")
+		t.Error("joiner's loader called while a run is in progress")
 		return 0, nil
 	}, shored.WithTimeout(timeout))
 	waitForTimers(t, clock, 2)
@@ -564,7 +564,7 @@ func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
 	}
 
 	close(g.release)
-	if r := receive(t, first, "the first caller to get the factory's value"); r.err != nil || r.value != 42 {
+	if r := receive(t, first, "the first caller to get the loader's value"); r.err != nil || r.value != 42 {
 		t.Fatalf("first caller without a timeout: got (%d, %v), want (42, nil)", r.value, r.err)
 	}
 }
@@ -575,15 +575,15 @@ func TestFallbackAfterIsIgnoredWithoutFallback(t *testing.T) {
 	fallbackAfter := 100 * time.Millisecond
 	g := newGate()
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithStaleIfError(time.Hour, 30*time.Second), shored.WithFallbackAfter(fallbackAfter), shored.WithTimeout(10*fallbackAfter))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.loader(7, nil), shored.WithStaleIfError(time.Hour, 30*time.Second), shored.WithFallbackAfter(fallbackAfter), shored.WithTimeout(10*fallbackAfter))
 	waitForTimers(t, clock, 2)
 
 	clock.Advance(fallbackAfter)
 	close(g.release)
-	r := receive(t, caller, "GetOrSet to return the factory's value")
+	r := receive(t, caller, "GetOrSet to return the loader's value")
 
 	if r.err != nil || r.value != 7 {
-		t.Fatalf("GetOrSet past the fallback delay without a fallback: got (%d, %v), want the factory's (7, nil)", r.value, r.err)
+		t.Fatalf("GetOrSet past the fallback delay without a fallback: got (%d, %v), want the loader's (7, nil)", r.value, r.err)
 	}
 }
 
@@ -602,7 +602,7 @@ func TestTimeoutReturnsStaleFallback(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithTimeout(timeout))
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil), staleIfError, shored.WithTimeout(timeout))
 	waitForTimers(t, clock, 2)
 
 	clock.Advance(timeout)
@@ -613,23 +613,23 @@ func TestTimeoutReturnsStaleFallback(t *testing.T) {
 	}
 }
 
-func TestFactoryFinishingAfterTimeoutIsCached(t *testing.T) {
+func TestLoaderFinishingAfterTimeoutIsCached(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	timeout := 100 * time.Millisecond
 	g := newGate()
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(42, nil), shored.WithTimeout(timeout))
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(42, nil), shored.WithTimeout(timeout))
 	waitForTimers(t, clock, 2)
 	clock.Advance(timeout)
 	if r := receive(t, caller, "GetOrSet to return after the timeout"); !errors.Is(r.err, shored.ErrLoadTimeout) {
-		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
+		t.Fatalf("GetOrSet with a slow loader: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 
 	close(g.release)
 	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
-		t.Error("follow-up factory called: the timed-out factory's value was not cached")
+		t.Error("follow-up loader called: the timed-out loader's value was not cached")
 		return 0, nil
 	})
 	if err != nil || v != 42 {
@@ -642,8 +642,8 @@ func TestSetDuringRunIsNotOverwritten(t *testing.T) {
 	c := shored.New[int]()
 	g := newGate()
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil))
-	receive(t, g.started, "the factory to start")
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil))
+	receive(t, g.started, "the loader to start")
 
 	if err := c.Set(ctx, "answer", 99); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
@@ -663,8 +663,8 @@ func TestDeleteDuringRunIsNotUndone(t *testing.T) {
 	c := shored.New[int]()
 	g := newGate()
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil))
-	receive(t, g.started, "the factory to start")
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil))
+	receive(t, g.started, "the loader to start")
 
 	if err := c.Delete(ctx, "answer"); err != nil {
 		t.Fatalf("Delete: unexpected error: %v", err)
@@ -691,8 +691,8 @@ func TestExpireDuringRunIsNotUndone(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil))
-	receive(t, g.started, "the factory to start")
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil))
+	receive(t, g.started, "the loader to start")
 
 	if err := c.Expire(ctx, "answer"); err != nil {
 		t.Fatalf("Expire: unexpected error: %v", err)
@@ -722,7 +722,7 @@ func TestSetDuringRunIsNotOverwrittenByFallbackAfterFallback(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithFallbackAfter(fallbackAfter))
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil), staleIfError, shored.WithFallbackAfter(fallbackAfter))
 	waitForTimers(t, clock, 2)
 
 	if err := c.Set(ctx, "answer", 99); err != nil {
@@ -738,7 +738,7 @@ func TestSetDuringRunIsNotOverwrittenByFallbackAfterFallback(t *testing.T) {
 	}
 }
 
-func TestJoinerWithoutStaleIfErrorGetsFactoryError(t *testing.T) {
+func TestJoinerWithoutStaleIfErrorGetsLoaderError(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -753,10 +753,10 @@ func TestJoinerWithoutStaleIfErrorGetsFactoryError(t *testing.T) {
 	clock.Advance(ttl + time.Nanosecond)
 
 	g := newGate()
-	starter := getOrSetAsync(ctx, c, "answer", g.factory(0, errDatabaseDown), staleIfError)
-	receive(t, g.started, "the starter's factory to start")
+	starter := getOrSetAsync(ctx, c, "answer", g.loader(0, errDatabaseDown), staleIfError)
+	receive(t, g.started, "the starter's loader to start")
 
-	joiner := getOrSetAsync(ctx, c, "answer", failingFactory)
+	joiner := getOrSetAsync(ctx, c, "answer", failingLoader)
 	receive(t, joined, "the joiner to attach to the run")
 	close(g.release)
 
@@ -784,10 +784,10 @@ func TestJoinerWithStaleIfErrorGetsFallback(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	starter := getOrSetAsync(ctx, c, "answer", g.factory(0, errDatabaseDown))
-	receive(t, g.started, "the starter's factory to start")
+	starter := getOrSetAsync(ctx, c, "answer", g.loader(0, errDatabaseDown))
+	receive(t, g.started, "the starter's loader to start")
 
-	joiner := getOrSetAsync(ctx, c, "answer", failingFactory, staleIfError)
+	joiner := getOrSetAsync(ctx, c, "answer", failingLoader, staleIfError)
 	receive(t, joined, "the joiner to attach to the run")
 	close(g.release)
 
@@ -805,7 +805,7 @@ func TestNegativeTimeoutFailsAtOnce(t *testing.T) {
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(42, nil), shored.WithTimeout(-time.Nanosecond))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.loader(42, nil), shored.WithTimeout(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
 	if !errors.Is(r.err, shored.ErrLoadTimeout) {
@@ -827,7 +827,7 @@ func TestNegativeFallbackAfterReturnsFallbackAtOnce(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithFallbackAfter(-time.Nanosecond))
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil), staleIfError, shored.WithFallbackAfter(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
 	if r.err != nil || r.value != 42 {
@@ -849,7 +849,7 @@ func TestNegativeTimeoutWinsOverPositiveFallbackAfter(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError,
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil), staleIfError,
 		shored.WithFallbackAfter(100*time.Millisecond), shored.WithTimeout(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
@@ -871,14 +871,14 @@ func TestZeroTimeoutsMeanNoTimeout(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError,
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil), staleIfError,
 		shored.WithFallbackAfter(0), shored.WithTimeout(0))
-	receive(t, g.started, "the factory to start")
+	receive(t, g.started, "the loader to start")
 	close(g.release)
-	r := receive(t, caller, "GetOrSet to return the factory's value")
+	r := receive(t, caller, "GetOrSet to return the loader's value")
 
 	if r.err != nil || r.value != 7 {
-		t.Fatalf("GetOrSet with zero timeouts: got (%d, %v), want the factory's (7, nil)", r.value, r.err)
+		t.Fatalf("GetOrSet with zero timeouts: got (%d, %v), want the loader's (7, nil)", r.value, r.err)
 	}
 }
 
@@ -889,7 +889,7 @@ func TestCallerIsReleasedWhenLoadLifetimeEnds(t *testing.T) {
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithLoadLifetime(lifetime))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.loader(7, nil), shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 
 	clock.Advance(lifetime)
@@ -908,7 +908,7 @@ func TestNewRunStartsAfterStuckLoadLifetimeEnds(t *testing.T) {
 	g := newGate()
 	defer close(g.release)
 
-	stuck := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), shored.WithLoadLifetime(lifetime))
+	stuck := getOrSetAsync(ctx, c, "answer", g.loader(7, nil), shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 	clock.Advance(lifetime)
 	receive(t, stuck, "the stuck run's caller to be released")
@@ -931,13 +931,13 @@ func TestLateResultOfRunPastLifetimeIsDiscarded(t *testing.T) {
 	lifetime := time.Minute
 	g := newGate()
 
-	stuck := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), shored.WithLoadLifetime(lifetime))
+	stuck := getOrSetAsync(ctx, c, "answer", g.loader(7, nil), shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 	clock.Advance(lifetime)
 	receive(t, stuck, "the stuck run's caller to be released")
 
 	close(g.release)
-	receive(t, finished, "the stuck factory to finish late")
+	receive(t, finished, "the stuck loader to finish late")
 
 	if v, ok, _ := c.Get(ctx, "answer"); ok {
 		t.Fatalf("Get after the late result: got hit with value %d, want miss", v)
@@ -956,18 +956,18 @@ func TestStuckRunFinishingLateKeepsNewerRunRegistered(t *testing.T) {
 	stuckGate := newGate()
 	newerGate := newGate()
 
-	stuck := getOrSetAsync(ctx, c, "answer", stuckGate.factory(7, nil), shored.WithLoadLifetime(lifetime))
+	stuck := getOrSetAsync(ctx, c, "answer", stuckGate.loader(7, nil), shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 	clock.Advance(lifetime)
 	receive(t, stuck, "the stuck run's caller to be released")
 
-	newer := getOrSetAsync(ctx, c, "answer", newerGate.factory(42, nil))
-	receive(t, newerGate.started, "the newer run's factory to start")
+	newer := getOrSetAsync(ctx, c, "answer", newerGate.loader(42, nil))
+	receive(t, newerGate.started, "the newer run's loader to start")
 	close(stuckGate.release)
-	receive(t, finished, "the stuck factory to finish late")
+	receive(t, finished, "the stuck loader to finish late")
 
 	third := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
-		t.Error("third factory called: the newer run was unregistered")
+		t.Error("third loader called: the newer run was unregistered")
 		return 0, nil
 	})
 	receive(t, joined, "the third caller to join the newer run")
@@ -980,7 +980,7 @@ func TestStuckRunFinishingLateKeepsNewerRunRegistered(t *testing.T) {
 	}
 }
 
-func TestFactoryContextIsCancelledWhenLoadLifetimeEnds(t *testing.T) {
+func TestLoaderContextIsCancelledWhenLoadLifetimeEnds(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	lifetime := time.Minute
@@ -1001,8 +1001,8 @@ func TestFactoryContextIsCancelledWhenLoadLifetimeEnds(t *testing.T) {
 
 	clock.Advance(lifetime)
 
-	if err := receive(t, cancelled, "the factory's context to be cancelled"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("factory context after the run's lifetime: got error %v, want %v", err, context.Canceled)
+	if err := receive(t, cancelled, "the loader's context to be cancelled"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("loader context after the run's lifetime: got error %v, want %v", err, context.Canceled)
 	}
 }
 
@@ -1021,7 +1021,7 @@ func TestLoadLifetimeEndReturnsStaleFallback(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithLoadLifetime(lifetime))
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil), staleIfError, shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 	clock.Advance(lifetime)
 	r := receive(t, caller, "GetOrSet to return when the run's lifetime ends")
@@ -1037,7 +1037,7 @@ func TestLoadLifetimeDefaultsToOneMinute(t *testing.T) {
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.loader(7, nil))
 	waitForTimers(t, clock, 1)
 	clock.Advance(time.Minute)
 	r := receive(t, caller, "GetOrSet to return when the default lifetime ends")
@@ -1054,7 +1054,7 @@ func TestDefaultLoadLifetimeGivenToNewReplacesBuiltInDefault(t *testing.T) {
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.loader(7, nil))
 	waitForTimers(t, clock, 1)
 	clock.Advance(lifetime)
 	r := receive(t, caller, "GetOrSet to return when the cache's default lifetime ends")
@@ -1079,15 +1079,15 @@ func TestZeroLoadLifetimeMeansNoLimit(t *testing.T) {
 			c := shored.New[int](append([]shored.Option{shored.WithClock(clock)}, tc.cacheOpts...)...)
 			g := newGate()
 
-			caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), tc.callOpts...)
-			receive(t, g.started, "the factory to start")
+			caller := getOrSetAsync(context.Background(), c, "answer", g.loader(7, nil), tc.callOpts...)
+			receive(t, g.started, "the loader to start")
 			if got := clock.Pending(); got != 0 {
 				t.Errorf("pending timers with a zero lifetime: got %d, want 0", got)
 			}
 			close(g.release)
 
-			if r := receive(t, caller, "GetOrSet to return the factory's value"); r.err != nil || r.value != 7 {
-				t.Fatalf("GetOrSet with a zero lifetime: got (%d, %v), want the factory's (7, nil)", r.value, r.err)
+			if r := receive(t, caller, "GetOrSet to return the loader's value"); r.err != nil || r.value != 7 {
+				t.Fatalf("GetOrSet with a zero lifetime: got (%d, %v), want the loader's (7, nil)", r.value, r.err)
 			}
 		})
 	}
@@ -1099,7 +1099,7 @@ func TestNegativeLoadLifetimeEndsRunAtOnce(t *testing.T) {
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithLoadLifetime(-time.Nanosecond))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.loader(7, nil), shored.WithLoadLifetime(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
 	if !errors.Is(r.err, shored.ErrLoadTimeout) {
@@ -1107,9 +1107,9 @@ func TestNegativeLoadLifetimeEndsRunAtOnce(t *testing.T) {
 	}
 }
 
-// cancellableFactory returns a factory that waits for release or for its
+// cancellableLoader returns a loader that waits for release or for its
 // context to end, reporting the context's error on cancelled when it ends.
-func cancellableFactory(release <-chan struct{}, cancelled chan<- error) shored.Factory[int] {
+func cancellableLoader(release <-chan struct{}, cancelled chan<- error) shored.Loader[int] {
 	return func(ctx context.Context) (int, error) {
 		select {
 		case <-ctx.Done():
@@ -1121,7 +1121,7 @@ func cancellableFactory(release <-chan struct{}, cancelled chan<- error) shored.
 	}
 }
 
-func TestFactoryIsCancelledWhenOnlyCallerTimesOutWithCancelWhenAbandoned(t *testing.T) {
+func TestLoaderIsCancelledWhenOnlyCallerTimesOutWithCancelWhenAbandoned(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	timeout := 100 * time.Millisecond
@@ -1129,7 +1129,7 @@ func TestFactoryIsCancelledWhenOnlyCallerTimesOutWithCancelWhenAbandoned(t *test
 	defer close(release)
 	cancelled := make(chan error, 1)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", cancellableFactory(release, cancelled),
+	caller := getOrSetAsync(context.Background(), c, "answer", cancellableLoader(release, cancelled),
 		shored.WithTimeout(timeout), shored.WithCancelWhenAbandoned())
 	waitForTimers(t, clock, 2)
 	clock.Advance(timeout)
@@ -1137,12 +1137,12 @@ func TestFactoryIsCancelledWhenOnlyCallerTimesOutWithCancelWhenAbandoned(t *test
 		t.Fatalf("GetOrSet past the timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrLoadTimeout)
 	}
 
-	if err := receive(t, cancelled, "the factory's context to be cancelled"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("factory context after its only caller left: got error %v, want %v", err, context.Canceled)
+	if err := receive(t, cancelled, "the loader's context to be cancelled"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("loader context after its only caller left: got error %v, want %v", err, context.Canceled)
 	}
 }
 
-func TestFactoryIsCancelledOnlyWhenLastCallerLeaves(t *testing.T) {
+func TestLoaderIsCancelledOnlyWhenLastCallerLeaves(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -1152,28 +1152,28 @@ func TestFactoryIsCancelledOnlyWhenLastCallerLeaves(t *testing.T) {
 	joinerTimeout := 200 * time.Millisecond
 	release := make(chan struct{})
 	defer close(release)
-	factoryCtx := make(chan context.Context, 1)
+	loaderCtx := make(chan context.Context, 1)
 
 	starter := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
-		factoryCtx <- ctx
+		loaderCtx <- ctx
 		<-release
 		return 7, nil
 	}, shored.WithTimeout(starterTimeout), shored.WithCancelWhenAbandoned())
-	fctx := receive(t, factoryCtx, "the factory to start")
-	joiner := getOrSetAsync(ctx, c, "answer", failingFactory, shored.WithTimeout(joinerTimeout))
+	fctx := receive(t, loaderCtx, "the loader to start")
+	joiner := getOrSetAsync(ctx, c, "answer", failingLoader, shored.WithTimeout(joinerTimeout))
 	receive(t, joined, "the joiner to attach to the run")
 	waitForTimers(t, clock, 3)
 
 	clock.Advance(starterTimeout)
 	receive(t, starter, "the starter to time out")
 	if err := fctx.Err(); err != nil {
-		t.Fatalf("factory context after the starter left, with the joiner still waiting: got error %v, want nil", err)
+		t.Fatalf("loader context after the starter left, with the joiner still waiting: got error %v, want nil", err)
 	}
 
 	clock.Advance(joinerTimeout - starterTimeout)
 	receive(t, joiner, "the joiner to time out")
 	if err := fctx.Err(); !errors.Is(err, context.Canceled) {
-		t.Fatalf("factory context after the last caller left: got error %v, want %v", err, context.Canceled)
+		t.Fatalf("loader context after the last caller left: got error %v, want %v", err, context.Canceled)
 	}
 }
 
@@ -1185,7 +1185,7 @@ func TestNewRunStartsAfterLastCallerLeftWithCancelWhenAbandoned(t *testing.T) {
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil),
+	caller := getOrSetAsync(ctx, c, "answer", g.loader(7, nil),
 		shored.WithTimeout(timeout), shored.WithCancelWhenAbandoned())
 	waitForTimers(t, clock, 2)
 	clock.Advance(timeout)
@@ -1200,20 +1200,20 @@ func TestNewRunStartsAfterLastCallerLeftWithCancelWhenAbandoned(t *testing.T) {
 	}
 }
 
-func TestFactoryIsCancelledWhenOnlyCallerContextEndsWithCancelWhenAbandoned(t *testing.T) {
+func TestLoaderIsCancelledWhenOnlyCallerContextEndsWithCancelWhenAbandoned(t *testing.T) {
 	c := shored.New[int]()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	release := make(chan struct{})
 	defer close(release)
-	factoryCtx := make(chan context.Context, 1)
+	loaderCtx := make(chan context.Context, 1)
 
 	caller := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
-		factoryCtx <- ctx
+		loaderCtx <- ctx
 		<-release
 		return 7, nil
 	}, shored.WithCancelWhenAbandoned())
-	fctx := receive(t, factoryCtx, "the factory to start")
+	fctx := receive(t, loaderCtx, "the loader to start")
 
 	cancel()
 	if r := receive(t, caller, "the caller to return"); !errors.Is(r.err, context.Canceled) {
@@ -1221,7 +1221,7 @@ func TestFactoryIsCancelledWhenOnlyCallerContextEndsWithCancelWhenAbandoned(t *t
 	}
 
 	if err := fctx.Err(); !errors.Is(err, context.Canceled) {
-		t.Fatalf("factory context after its only caller's context ended: got error %v, want %v", err, context.Canceled)
+		t.Fatalf("loader context after its only caller's context ended: got error %v, want %v", err, context.Canceled)
 	}
 }
 
@@ -1238,8 +1238,8 @@ func TestHitPastEagerThresholdReturnsCachedValueAndRefreshesInBackground(t *test
 	clock.Advance(9 * time.Minute)
 	g := newGate()
 
-	// The factory is still blocked: a hit that waited for it would time out here.
-	res := receive(t, getOrSetAsync(ctx, c, "answer", g.factory(2, nil), opts...), "the hit to return")
+	// The loader is still blocked: a hit that waited for it would time out here.
+	res := receive(t, getOrSetAsync(ctx, c, "answer", g.loader(2, nil), opts...), "the hit to return")
 
 	if res.err != nil || res.value != 1 {
 		t.Fatalf("GetOrSet past the threshold: got (%d, %v), want the cached (1, nil)", res.value, res.err)
@@ -1291,11 +1291,11 @@ func TestDueHitWhileRefreshRunsStartsNoSecondRun(t *testing.T) {
 		close(refreshing.release)
 		receive(t, finished, "the refresh to finish")
 	}()
-	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(2, nil), opts...), "the first hit to return")
+	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.loader(2, nil), opts...), "the first hit to return")
 	receive(t, refreshing.started, "the refresh to start")
 
 	// The refresh is still blocked: a hit that joined it would time out here.
-	res := receive(t, getOrSetAsync(ctx, c, "answer", newGate().factory(3, nil), opts...), "the second hit to return")
+	res := receive(t, getOrSetAsync(ctx, c, "answer", newGate().loader(3, nil), opts...), "the second hit to return")
 
 	if res.err != nil || res.value != 1 {
 		t.Fatalf("second GetOrSet during the refresh: got (%d, %v), want the cached (1, nil)", res.value, res.err)
@@ -1319,7 +1319,7 @@ func TestMissAfterExpiryJoinsRunningEagerRefresh(t *testing.T) {
 	}
 	clock.Advance(9 * time.Minute)
 	refreshing := newGate()
-	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(2, nil), opts...), "the hit to return")
+	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.loader(2, nil), opts...), "the hit to return")
 	receive(t, refreshing.started, "the refresh to start")
 	clock.Advance(2 * time.Minute)
 
@@ -1346,7 +1346,7 @@ func TestHitAfterFailedEagerRefreshDoesNotRefreshAgain(t *testing.T) {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(9 * time.Minute)
-	if _, err := c.GetOrSet(ctx, "answer", failingFactory, opts...); err != nil {
+	if _, err := c.GetOrSet(ctx, "answer", failingLoader, opts...); err != nil {
 		t.Fatalf("GetOrSet past the threshold: unexpected error: %v", err)
 	}
 	receive(t, finished, "the failed refresh to finish")
@@ -1380,7 +1380,7 @@ func TestFailedEagerRefreshUnderStaleIfErrorKeepsExpiry(t *testing.T) {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(9 * time.Minute)
-	if _, err := c.GetOrSet(ctx, "answer", failingFactory, opts...); err != nil {
+	if _, err := c.GetOrSet(ctx, "answer", failingLoader, opts...); err != nil {
 		t.Fatalf("GetOrSet past the threshold: unexpected error: %v", err)
 	}
 	receive(t, finished, "the failed refresh to finish")
@@ -1409,7 +1409,7 @@ func TestEagerRefreshFailingAfterExpiryStoresStaleFallback(t *testing.T) {
 	}
 	clock.Advance(9 * time.Minute)
 	refreshing := newGate()
-	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(0, errDatabaseDown), opts...), "the hit to return")
+	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.loader(0, errDatabaseDown), opts...), "the hit to return")
 	receive(t, refreshing.started, "the refresh to start")
 	clock.Advance(2 * time.Minute)
 	close(refreshing.release)
@@ -1440,11 +1440,11 @@ func TestEagerRefreshCompletesWhenJoinedCallerLeavesWithCancelWhenAbandoned(t *t
 	clock.Advance(9 * time.Minute)
 	refreshing := newGate()
 	hitOpts := append(opts, shored.WithCancelWhenAbandoned())
-	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(2, nil), hitOpts...), "the hit to return")
+	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.loader(2, nil), hitOpts...), "the hit to return")
 	receive(t, refreshing.started, "the refresh to start")
 	clock.Advance(2 * time.Minute)
 	missCtx, cancelMiss := context.WithCancel(ctx)
-	miss := getOrSetAsync(missCtx, c, "answer", failingFactory, opts...)
+	miss := getOrSetAsync(missCtx, c, "answer", failingLoader, opts...)
 	receive(t, joined, "the miss to join the refresh")
 
 	cancelMiss()
@@ -1473,7 +1473,7 @@ func TestHitAfterEagerRefreshOutlivedItsLifetimeDoesNotRefreshAgain(t *testing.T
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(9 * time.Minute)
-	// The factory returns only once the run's lifetime cancels it.
+	// The loader returns only once the run's lifetime cancels it.
 	untilCancelled := func(ctx context.Context) (int, error) {
 		<-ctx.Done()
 		return 0, ctx.Err()
@@ -1565,7 +1565,7 @@ func TestSetDuringEagerRefreshIsNotOverwrittenByIt(t *testing.T) {
 	}
 	clock.Advance(9 * time.Minute)
 	refreshing := newGate()
-	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(2, nil), opts...), "the hit to return")
+	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.loader(2, nil), opts...), "the hit to return")
 	receive(t, refreshing.started, "the refresh to start")
 
 	if err := c.Set(ctx, "answer", 5); err != nil {

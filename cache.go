@@ -9,7 +9,7 @@ import (
 // defaultTTL is how long a value stays in the cache when no TTL is given.
 const defaultTTL = 30 * time.Second
 
-// defaultLoadLifetime is how long a factory run can keep its key busy when no
+// defaultLoadLifetime is how long a loader run can keep its key busy when no
 // lifetime is given.
 const defaultLoadLifetime = time.Minute
 
@@ -21,11 +21,11 @@ type Cache[V any] struct {
 	defaultLoadLifetime time.Duration
 	table               *table[V]
 
-	// onJoin, if set, is called when a GetOrSet call attaches to a factory
+	// onJoin, if set, is called when a GetOrSet call attaches to a loader
 	// run that is already in progress. Only tests set it.
 	onJoin func()
 
-	// onFinish, if set, is called when a factory run has finished, after its
+	// onFinish, if set, is called when a loader run has finished, after its
 	// result was stored or discarded. Only tests set it.
 	onFinish func()
 }

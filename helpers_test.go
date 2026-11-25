@@ -18,19 +18,19 @@ type result struct {
 
 // getOrSetAsync calls GetOrSet on its own goroutine and delivers the result,
 // so a test can act while the call is still waiting.
-func getOrSetAsync(ctx context.Context, c *shored.Cache[int], key string, factory shored.Factory[int], opts ...shored.CallOption) <-chan result {
+func getOrSetAsync(ctx context.Context, c *shored.Cache[int], key string, loader shored.Loader[int], opts ...shored.CallOption) <-chan result {
 	ch := make(chan result, 1)
 	go func() {
-		v, err := c.GetOrSet(ctx, key, factory, opts...)
+		v, err := c.GetOrSet(ctx, key, loader, opts...)
 		ch <- result{v, err}
 	}()
 	return ch
 }
 
-// gate holds a factory until the test releases it.
+// gate holds a loader until the test releases it.
 type gate struct {
-	started chan struct{} // closed when the factory begins
-	release chan struct{} // closed by the test to let the factory return
+	started chan struct{} // closed when the loader begins
+	release chan struct{} // closed by the test to let the loader return
 	once    sync.Once
 }
 
@@ -38,9 +38,9 @@ func newGate() *gate {
 	return &gate{started: make(chan struct{}), release: make(chan struct{})}
 }
 
-// factory returns a factory that signals started, waits for release, then
+// loader returns a loader that signals started, waits for release, then
 // returns v and err.
-func (g *gate) factory(v int, err error) shored.Factory[int] {
+func (g *gate) loader(v int, err error) shored.Loader[int] {
 	return func(ctx context.Context) (int, error) {
 		g.once.Do(func() { close(g.started) })
 		<-g.release
@@ -64,7 +64,7 @@ func receive[T any](t *testing.T, ch <-chan T, what string) T {
 
 var errDatabaseDown = errors.New("database down")
 
-func failingFactory(ctx context.Context) (int, error) {
+func failingLoader(ctx context.Context) (int, error) {
 	return 0, errDatabaseDown
 }
 

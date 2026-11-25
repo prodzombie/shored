@@ -23,7 +23,7 @@ func (c *Cache[V]) newEntry(value V, cfg entryConfig) entry[V] {
 	now := c.clock.Now()
 	e := entry[V]{
 		value:     value,
-		expiresAt: now.Add(cfg.duration),
+		expiresAt: now.Add(cfg.ttl),
 	}
 	if cfg.failSafe {
 		e.keepUntil = now.Add(cfg.failSafeMaxDuration)
@@ -31,7 +31,7 @@ func (c *Cache[V]) newEntry(value V, cfg entryConfig) entry[V] {
 	// A threshold of 1 or more needs no check: the value would be due only
 	// after it expired, so a hit never finds it due.
 	if cfg.eagerRefreshThreshold > 0 {
-		e.eagerAt = now.Add(time.Duration(float64(cfg.duration) * cfg.eagerRefreshThreshold))
+		e.eagerAt = now.Add(time.Duration(float64(cfg.ttl) * cfg.eagerRefreshThreshold))
 	}
 	return e
 }
@@ -43,7 +43,7 @@ func (e entry[V]) isDue(now time.Time) bool {
 }
 
 // isFresh reports whether e can still be returned at time now.
-// A value is fresh until the instant its duration ends, inclusive.
+// A value is fresh until the instant its TTL ends, inclusive.
 func (e entry[V]) isFresh(now time.Time) bool {
 	return !e.expiresAt.Before(now)
 }

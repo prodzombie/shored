@@ -64,26 +64,26 @@ func TestGetOrSetStoresFactoryValue(t *testing.T) {
 	}
 }
 
-func TestDurationGivenToGetOrSetAppliesToStoredValue(t *testing.T) {
+func TestTTLGivenToGetOrSetAppliesToStoredValue(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := 5 * time.Minute
+	ttl := 5 * time.Minute
 
 	if _, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
 		return 42, nil
-	}, shored.WithDuration(duration)); err != nil {
+	}, shored.WithTTL(ttl)); err != nil {
 		t.Fatalf("GetOrSet: unexpected error: %v", err)
 	}
 
-	clock.Advance(duration)
+	clock.Advance(ttl)
 	if _, ok, _ := c.Get(ctx, "answer"); !ok {
-		t.Fatalf("Get at exactly %v: got miss, want hit", duration)
+		t.Fatalf("Get at exactly %v: got miss, want hit", ttl)
 	}
 
 	clock.Advance(time.Nanosecond)
 	if v, ok, _ := c.Get(ctx, "answer"); ok {
-		t.Fatalf("Get after %v: got hit with value %d, want miss", duration, v)
+		t.Fatalf("Get after %v: got hit with value %d, want miss", ttl, v)
 	}
 }
 
@@ -248,13 +248,13 @@ func TestFailSafeServesStaleValueWhenFactoryFails(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe)
 
@@ -313,14 +313,14 @@ func TestFailSafeFallbackIsReusedForThrottleDuration(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	throttle := 30 * time.Second
 	failSafe := shored.WithFailSafe(time.Hour, throttle)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 	if v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe); err != nil || v != 42 {
 		t.Fatalf("GetOrSet activating fail-safe: got (%d, %v), want stale (42, nil)", v, err)
 	}
@@ -347,19 +347,19 @@ func TestFailSafeActivationDoesNotExtendMaxDuration(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	maxDuration := time.Hour
 	failSafe := shored.WithFailSafe(maxDuration, 30*time.Second)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 	if v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe); err != nil || v != 42 {
 		t.Fatalf("GetOrSet activating fail-safe: got (%d, %v), want stale (42, nil)", v, err)
 	}
 
-	clock.Advance(maxDuration - duration)
+	clock.Advance(maxDuration - ttl)
 	v, err := c.GetOrSet(ctx, "answer", failingFactory, failSafe)
 
 	if !errors.Is(err, errDatabaseDown) {
@@ -374,7 +374,7 @@ func TestThrottleWindowEndsWithMaxDuration(t *testing.T) {
 	maxDuration := time.Hour
 	failSafe := shored.WithFailSafe(maxDuration, 30*time.Second)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(time.Minute), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(time.Minute), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(maxDuration - 10*time.Second)
@@ -395,7 +395,7 @@ func TestValueIsNotAFallbackAfterFailSafeMaxDuration(t *testing.T) {
 	maxDuration := time.Hour
 	failSafe := shored.WithFailSafe(maxDuration, 30*time.Second)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(time.Minute), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(time.Minute), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(maxDuration + time.Nanosecond)
@@ -411,12 +411,12 @@ func TestValueStoredWithoutFailSafeIsNotAFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration)); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl)); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	v, err := c.GetOrSet(ctx, "answer", failingFactory, shored.WithFailSafe(time.Hour, 30*time.Second))
 
@@ -429,12 +429,12 @@ func TestWithoutFailSafeOnCallFactoryErrorIsReturned(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), shored.WithFailSafe(time.Hour, 30*time.Second)); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), shored.WithFailSafe(time.Hour, 30*time.Second)); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	v, err := c.GetOrSet(ctx, "answer", failingFactory)
 
@@ -465,16 +465,16 @@ func TestSoftTimeoutReturnsFailSafeFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	softTimeout := 100 * time.Millisecond
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithSoftTimeout(softTimeout))
 	waitForTimers(t, clock, 2)
@@ -491,16 +491,16 @@ func TestSoftTimeoutFallbackIsReusedByLaterCallers(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	softTimeout := 100 * time.Millisecond
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	first := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithSoftTimeout(softTimeout))
 	waitForTimers(t, clock, 2)
@@ -522,13 +522,13 @@ func TestTimersAreStoppedWhenFactoryAnswersFirst(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
 		return 7, nil
@@ -591,16 +591,16 @@ func TestHardTimeoutReturnsFailSafeFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	hardTimeout := 100 * time.Millisecond
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithHardTimeout(hardTimeout))
 	waitForTimers(t, clock, 2)
@@ -683,13 +683,13 @@ func TestExpireDuringRunIsNotUndone(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	g := newGate()
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration)); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl)); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil))
 	receive(t, g.started, "the factory to start")
@@ -711,16 +711,16 @@ func TestSetDuringRunIsNotOverwrittenBySoftTimeoutFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	softTimeout := 100 * time.Millisecond
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithSoftTimeout(softTimeout))
 	waitForTimers(t, clock, 2)
@@ -744,13 +744,13 @@ func TestJoinerWithoutFailSafeGetsFactoryError(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock))
 	joined := make(chan struct{}, 1)
 	shored.OnJoin(c, func() { joined <- struct{}{} })
-	duration := time.Minute
+	ttl := time.Minute
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	g := newGate()
 	starter := getOrSetAsync(ctx, c, "answer", g.factory(0, errDatabaseDown), failSafe)
@@ -774,15 +774,15 @@ func TestJoinerWithFailSafeGetsFallback(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock))
 	joined := make(chan struct{}, 1)
 	shored.OnJoin(c, func() { joined <- struct{}{} })
-	duration := time.Minute
+	ttl := time.Minute
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 	g := newGate()
 
-	err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe)
+	err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe)
 	if err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	starter := getOrSetAsync(ctx, c, "answer", g.factory(0, errDatabaseDown))
 	receive(t, g.started, "the starter's factory to start")
@@ -817,15 +817,15 @@ func TestNegativeSoftTimeoutReturnsFallbackAtOnce(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithSoftTimeout(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
@@ -839,15 +839,15 @@ func TestNegativeHardTimeoutWinsOverPositiveSoftTimeout(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe,
 		shored.WithSoftTimeout(100*time.Millisecond), shored.WithHardTimeout(-time.Nanosecond))
@@ -862,14 +862,14 @@ func TestZeroTimeoutsMeanNoTimeout(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 	g := newGate()
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe,
 		shored.WithSoftTimeout(0), shored.WithHardTimeout(0))
@@ -1010,16 +1010,16 @@ func TestRunLifetimeEndReturnsFailSafeFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	duration := time.Minute
+	ttl := time.Minute
 	lifetime := time.Minute
 	failSafe := shored.WithFailSafe(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
 
-	if err := c.Set(ctx, "answer", 42, shored.WithDuration(duration), failSafe); err != nil {
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), failSafe); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
-	clock.Advance(duration + time.Nanosecond)
+	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), failSafe, shored.WithRunLifetime(lifetime))
 	waitForTimers(t, clock, 1)
@@ -1231,7 +1231,7 @@ func TestHitPastEagerThresholdReturnsCachedValueAndRefreshesInBackground(t *test
 	c := shored.New[int](shored.WithClock(clock))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithEagerRefresh(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1256,7 +1256,7 @@ func TestHitAtEagerThresholdDoesNotRefresh(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithEagerRefresh(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1281,7 +1281,7 @@ func TestDueHitWhileRefreshRunsStartsNoSecondRun(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithEagerRefresh(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1313,7 +1313,7 @@ func TestMissAfterExpiryJoinsRunningEagerRefresh(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultRunLifetime(0))
 	joined := make(chan struct{}, 1)
 	shored.OnJoin(c, func() { joined <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithEagerRefresh(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1341,7 +1341,7 @@ func TestHitAfterFailedEagerRefreshDoesNotRefreshAgain(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithEagerRefresh(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1372,7 +1372,7 @@ func TestFailedEagerRefreshUnderFailSafeKeepsExpiry(t *testing.T) {
 	shored.OnFinish(c, func() { finished <- struct{}{} })
 	// A fallback stored at minute 9 would expire at 9:30, before the value's 10:00.
 	opts := []shored.EntryOption{
-		shored.WithDuration(10 * time.Minute),
+		shored.WithTTL(10 * time.Minute),
 		shored.WithEagerRefresh(0.8),
 		shored.WithFailSafe(time.Hour, 30*time.Second),
 	}
@@ -1400,7 +1400,7 @@ func TestEagerRefreshFailingAfterExpiryStoresFailSafeFallback(t *testing.T) {
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
 	opts := []shored.EntryOption{
-		shored.WithDuration(10 * time.Minute),
+		shored.WithTTL(10 * time.Minute),
 		shored.WithEagerRefresh(0.8),
 		shored.WithFailSafe(time.Hour, 30*time.Second),
 	}
@@ -1433,7 +1433,7 @@ func TestEagerRefreshCompletesWhenJoinedCallerLeavesWithoutBackgroundCompletion(
 	shored.OnJoin(c, func() { joined <- struct{}{} })
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithEagerRefresh(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1465,7 +1465,7 @@ func TestHitAfterEagerRefreshOutlivedItsLifetimeDoesNotRefreshAgain(t *testing.T
 	shored.OnFinish(c, func() { finished <- struct{}{} })
 	lifetime := 30 * time.Second
 	opts := []shored.EntryOption{
-		shored.WithDuration(10 * time.Minute),
+		shored.WithTTL(10 * time.Minute),
 		shored.WithEagerRefresh(0.8),
 		shored.WithRunLifetime(lifetime),
 	}
@@ -1503,14 +1503,14 @@ func TestEagerRefreshByCallerWithoutOptionStoresValueThatIsNotEager(t *testing.T
 	c := shored.New[int](shored.WithClock(clock))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	duration := shored.WithDuration(10 * time.Minute)
-	if err := c.Set(ctx, "answer", 1, duration, shored.WithEagerRefresh(0.8)); err != nil {
+	ttl := shored.WithTTL(10 * time.Minute)
+	if err := c.Set(ctx, "answer", 1, ttl, shored.WithEagerRefresh(0.8)); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
 	clock.Advance(9 * time.Minute)
 	if _, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
 		return 2, nil
-	}, duration); err != nil {
+	}, ttl); err != nil {
 		t.Fatalf("GetOrSet past the threshold: unexpected error: %v", err)
 	}
 	receive(t, finished, "the refresh to finish")
@@ -1519,7 +1519,7 @@ func TestEagerRefreshByCallerWithoutOptionStoresValueThatIsNotEager(t *testing.T
 
 	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
 		return 3, nil
-	}, duration)
+	}, ttl)
 
 	if err != nil || v != 2 {
 		t.Fatalf("GetOrSet at minute 18: got (%d, %v), want the refreshed (2, nil)", v, err)
@@ -1534,7 +1534,7 @@ func TestNegativeEagerThresholdNeverRefreshes(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(-0.5)}
+	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithEagerRefresh(-0.5)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1559,7 +1559,7 @@ func TestSetDuringEagerRefreshIsNotOverwrittenByIt(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithEagerRefresh(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}

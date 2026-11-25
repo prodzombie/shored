@@ -64,7 +64,7 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 }
 
 // Get returns the value stored under key and reports whether it was found.
-// A value is found until the instant its duration ends, inclusive.
+// A value is found until the instant its TTL ends, inclusive.
 func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	e, ok := c.table.get(key)
 	if !ok || !e.isFresh(c.clock.Now()) {

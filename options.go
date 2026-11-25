@@ -32,7 +32,7 @@ func WithDefaultRunLifetime(d time.Duration) Option {
 type EntryOption func(*entryConfig)
 
 type entryConfig struct {
-	duration                 time.Duration
+	ttl                      time.Duration
 	failSafe                 bool
 	failSafeMaxDuration      time.Duration
 	failSafeThrottleDuration time.Duration
@@ -43,9 +43,9 @@ type entryConfig struct {
 	eagerRefreshThreshold    float64
 }
 
-// WithDuration sets how long the value stays in the cache.
-func WithDuration(d time.Duration) EntryOption {
-	return func(cfg *entryConfig) { cfg.duration = d }
+// WithTTL sets how long the value stays in the cache.
+func WithTTL(d time.Duration) EntryOption {
+	return func(cfg *entryConfig) { cfg.ttl = d }
 }
 
 // WithSoftTimeout makes GetOrSet stop waiting for the factory after d and
@@ -79,7 +79,7 @@ func WithoutBackgroundCompletion() EntryOption {
 }
 
 // WithEagerRefresh makes the stored value due for refresh once threshold, a
-// fraction of its duration, has elapsed. A GetOrSet hit on a due value
+// fraction of its TTL, has elapsed. A GetOrSet hit on a due value
 // returns it at once and refreshes it in the background with its own factory.
 // A threshold outside (0, 1) means no eager refresh.
 func WithEagerRefresh(threshold float64) EntryOption {
@@ -102,7 +102,7 @@ func WithFailSafe(maxDuration, throttleDuration time.Duration) EntryOption {
 
 // resolve applies opts on top of the cache's defaults.
 func (c *Cache[V]) resolve(opts []EntryOption) entryConfig {
-	cfg := entryConfig{duration: c.defaultDuration, runLifetime: c.defaultRunLifetime}
+	cfg := entryConfig{ttl: c.defaultDuration, runLifetime: c.defaultRunLifetime}
 	for _, opt := range opts {
 		opt(&cfg)
 	}

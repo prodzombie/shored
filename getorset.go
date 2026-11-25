@@ -70,10 +70,13 @@ func (r *run[V]) release(v V, err error) {
 }
 
 // GetOrSet returns the value stored under key or, on a miss, the value produced by factory.
-// The options apply to the value when it is stored.
 //
-// Concurrent misses on the same key share a single factory call: only the
-// first caller's factory and options are used, and every caller receives its result.
+// Concurrent misses on the same key share a single factory call, and every
+// caller receives its result. The run belongs to the caller that started it:
+// only its factory is called, and only its options set how long the value is
+// stored, how long the run can last, whether it completes in the background,
+// and which fail-safe fallback is stored when the factory fails. Each caller
+// applies its own timeouts and fail-safe to what it returns.
 func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...EntryOption) (V, error) {
 	cfg := c.resolve(opts)
 

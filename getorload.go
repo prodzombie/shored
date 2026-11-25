@@ -9,7 +9,8 @@ import (
 )
 
 // ErrLoadTimeout is returned by GetOrLoad when the loader takes longer
-// than the call's timeout.
+// than the call's timeout (WithTimeout) or than the load's lifetime
+// (WithLoadLifetime).
 var ErrLoadTimeout = errors.New("shored: load timed out")
 
 // alreadyExpired is closed, so receiving from it never blocks: it stands in

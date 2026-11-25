@@ -1251,3 +1251,26 @@ func TestHitPastEagerThresholdReturnsCachedValueAndRefreshesInBackground(t *test
 		t.Fatalf("Get after the refresh: got (%d, %t), want (2, true)", v, ok)
 	}
 }
+
+func TestHitAtEagerThresholdDoesNotRefresh(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(8 * time.Minute)
+
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 2, nil
+	}, opts...)
+
+	if err != nil || v != 1 {
+		t.Fatalf("GetOrSet at the threshold: got (%d, %v), want the cached (1, nil)", v, err)
+	}
+	// A run starts its lifetime timer before GetOrSet returns.
+	if n := clock.Pending(); n != 0 {
+		t.Fatalf("GetOrSet at the threshold started a refresh: %d timers pending, want 0", n)
+	}
+}

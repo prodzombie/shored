@@ -34,9 +34,10 @@ func (c *Cache[V]) newEntry(value V, cfg entryConfig) entry[V] {
 	return e
 }
 
-// isDue reports whether a hit on e at time now should refresh it.
+// isDue reports whether a hit on e at time now should refresh it. Like
+// freshness, the threshold is inclusive: e becomes due only after eagerAt.
 func (e entry[V]) isDue(now time.Time) bool {
-	return !e.eagerAt.IsZero()
+	return !e.eagerAt.IsZero() && e.eagerAt.Before(now)
 }
 
 // isFresh reports whether e can still be returned at time now.

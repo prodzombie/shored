@@ -9,7 +9,7 @@ type entry[V any] struct {
 	expiresAt time.Time
 
 	// keepUntil is the physical limit: until then an expired value can still
-	// serve as a fail-safe fallback. Without fail-safe it is the zero time,
+	// serve as a stale fallback. Without stale-if-error it is the zero time,
 	// so the value is never a fallback.
 	keepUntil time.Time
 
@@ -25,8 +25,8 @@ func (c *Cache[V]) newEntry(value V, cfg entryConfig) entry[V] {
 		value:     value,
 		expiresAt: now.Add(cfg.ttl),
 	}
-	if cfg.failSafe {
-		e.keepUntil = now.Add(cfg.failSafeMaxDuration)
+	if cfg.staleIfError {
+		e.keepUntil = now.Add(cfg.staleMaxAge)
 	}
 	// A threshold of 1 or more needs no check: the value would be due only
 	// after it expired, so a hit never finds it due.
@@ -48,7 +48,7 @@ func (e entry[V]) isFresh(now time.Time) bool {
 	return !e.expiresAt.Before(now)
 }
 
-// isKept reports whether e can still serve as a fail-safe fallback at time now.
+// isKept reports whether e can still serve as a stale fallback at time now.
 func (e entry[V]) isKept(now time.Time) bool {
 	return !e.keepUntil.Before(now)
 }

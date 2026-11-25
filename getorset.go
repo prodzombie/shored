@@ -32,7 +32,7 @@ type run[V any] struct {
 	err   error
 
 	// stale is the expired entry found when the run started, if any. It is
-	// the fallback used by fail-safe when the factory fails.
+	// the fallback used by stale-if-error when the factory fails.
 	stale    entry[V]
 	hasStale bool
 
@@ -79,8 +79,8 @@ func (r *run[V]) release(v V, err error) {
 // caller receives its result. The run belongs to the caller that started it:
 // only its factory is called, and only its options set how long the value is
 // stored, how long the run can last, whether it completes in the background,
-// and which fail-safe fallback is stored when the factory fails. Each caller
-// applies its own timeouts and fail-safe to what it returns.
+// and which stale fallback is stored when the factory fails. Each caller
+// applies its own timeouts and stale-if-error to what it returns.
 func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...EntryOption) (V, error) {
 	cfg := c.resolve(opts)
 
@@ -174,20 +174,20 @@ func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory F
 // hasFallback reports whether, at time now and under cfg, r's stale value can
 // stand in for the factory's result.
 func (r *run[V]) hasFallback(now time.Time, cfg entryConfig) bool {
-	return cfg.failSafe && r.hasStale && r.stale.isKept(now)
+	return cfg.staleIfError && r.hasStale && r.stale.isKept(now)
 }
 
 // fallback returns the entry to store and serve in place of the factory's
 // result, and reports whether there is one. It is r's stale entry, fresh
-// again for the throttle duration so a failing or slow source is not called
-// on every request. Its max duration is kept and caps the throttle window:
+// again for the retry-after duration so a failing or slow source is not called
+// on every request. Its max age is kept and caps the retry-after window:
 // falling back never serves the value past it.
 func (r *run[V]) fallback(now time.Time, cfg entryConfig) (entry[V], bool) {
 	if !r.hasFallback(now, cfg) {
 		return entry[V]{}, false
 	}
 	e := r.stale
-	e.expiresAt = now.Add(cfg.failSafeThrottleDuration)
+	e.expiresAt = now.Add(cfg.staleRetryAfter)
 	if e.expiresAt.After(e.keepUntil) {
 		e.expiresAt = e.keepUntil
 	}
@@ -223,7 +223,7 @@ func (c *Cache[V]) timeout(r *run[V], cfg entryConfig) time.Duration {
 
 // await returns the result of r, or gives up first if ctx ends or the
 // caller's own timeout in cfg elapses. On a timeout the caller gets the
-// fail-safe fallback if there is one, and ErrFactoryTimeout otherwise.
+// stale fallback if there is one, and ErrFactoryTimeout otherwise.
 func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryConfig) (V, error) {
 	// A nil channel never delivers, so without a timeout that case of the
 	// select can never be chosen. A negative timeout has already expired.
@@ -242,7 +242,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 	var zero V
 	select {
 	case <-r.done:
-		// Each caller applies its own fail-safe to a failed run.
+		// Each caller applies its own stale-if-error to a failed run.
 		if r.err != nil && r.hasFallback(c.clock.Now(), cfg) {
 			return r.stale.value, nil
 		}
@@ -252,7 +252,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryCo
 		return zero, ctx.Err()
 	case <-expired:
 		c.leave(key, r)
-		// Check again now: the max duration may have passed while waiting.
+		// Check again now: the max age may have passed while waiting.
 		e, ok := r.fallback(c.clock.Now(), cfg)
 		if !ok {
 			return zero, ErrFactoryTimeout
@@ -271,9 +271,9 @@ func (c *Cache[V]) leave(key string, r *run[V]) {
 }
 
 // finish records the result of r, stores what the caller that started r asked
-// for (the value on success, the fail-safe fallback on failure), and releases
+// for (the value on success, the stale fallback on failure), and releases
 // every caller waiting on r. cfg is that starting caller's configuration.
-// The factory's error is kept, so each caller can apply its own fail-safe.
+// The factory's error is kept, so each caller can apply its own stale-if-error.
 func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig) {
 	var e entry[V]
 	store := err == nil

@@ -48,7 +48,7 @@ func (t *table[V]) remove(key string) {
 	}
 }
 
-// expire makes the entry for key stale while keeping its fail-safe limit,
+// expire makes the entry for key stale while keeping its max age,
 // and supersedes any run in progress for key.
 func (t *table[V]) expire(key string) {
 	t.mu.Lock()

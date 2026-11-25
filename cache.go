@@ -57,7 +57,7 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 }
 
 // Expire makes the value stored under key a miss, while keeping it available
-// as a fail-safe fallback until its max duration ends.
+// as a stale fallback until its max age ends.
 func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 	c.table.expire(key)
 	return nil

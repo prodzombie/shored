@@ -32,15 +32,15 @@ func WithDefaultRunLifetime(d time.Duration) Option {
 type EntryOption func(*entryConfig)
 
 type entryConfig struct {
-	ttl                      time.Duration
-	failSafe                 bool
-	failSafeMaxDuration      time.Duration
-	failSafeThrottleDuration time.Duration
-	softTimeout              time.Duration
-	hardTimeout              time.Duration
-	runLifetime              time.Duration
-	noBackgroundCompletion   bool
-	eagerRefreshThreshold    float64
+	ttl                    time.Duration
+	staleIfError           bool
+	staleMaxAge            time.Duration
+	staleRetryAfter        time.Duration
+	softTimeout            time.Duration
+	hardTimeout            time.Duration
+	runLifetime            time.Duration
+	noBackgroundCompletion bool
+	eagerRefreshThreshold  float64
 }
 
 // WithTTL sets how long the value stays in the cache.
@@ -49,14 +49,14 @@ func WithTTL(d time.Duration) EntryOption {
 }
 
 // WithSoftTimeout makes GetOrSet stop waiting for the factory after d and
-// return the fail-safe fallback instead. It applies only when there is a
+// return the stale fallback instead. It applies only when there is a
 // fallback. Zero means no soft timeout; a negative d has already expired.
 func WithSoftTimeout(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.softTimeout = d }
 }
 
 // WithHardTimeout makes GetOrSet stop waiting for the factory after d and
-// return the fail-safe fallback if there is one, or ErrFactoryTimeout.
+// return the stale fallback if there is one, or ErrFactoryTimeout.
 // Zero means no hard timeout; a negative d has already expired.
 func WithHardTimeout(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.hardTimeout = d }
@@ -65,7 +65,7 @@ func WithHardTimeout(d time.Duration) EntryOption {
 // WithRunLifetime limits how long the factory run started by this call can
 // keep its key busy. When d elapses, the factory's context is cancelled, the
 // next caller starts a new run, and callers still waiting are released with
-// ErrFactoryTimeout, or their fail-safe fallback. It overrides the cache's
+// ErrFactoryTimeout, or their stale fallback. It overrides the cache's
 // default. Zero means no limit; a negative d has already expired.
 func WithRunLifetime(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.runLifetime = d }
@@ -86,17 +86,17 @@ func WithEagerRefresh(threshold float64) EntryOption {
 	return func(cfg *entryConfig) { cfg.eagerRefreshThreshold = threshold }
 }
 
-// WithFailSafe lets GetOrSet fall back to an expired value when the factory fails.
+// WithStaleIfError lets GetOrSet fall back to an expired value when the factory fails.
 //
 // It must be given both when the value is stored and when GetOrSet is called.
-// maxDuration is how long after being stored a value can still serve as a
-// fallback. throttleDuration is how long a fallback value is then returned
+// maxAge is how long after being stored a value can still serve as a
+// fallback. retryAfter is how long a fallback value is then returned
 // without calling the factory again.
-func WithFailSafe(maxDuration, throttleDuration time.Duration) EntryOption {
+func WithStaleIfError(maxAge, retryAfter time.Duration) EntryOption {
 	return func(cfg *entryConfig) {
-		cfg.failSafe = true
-		cfg.failSafeMaxDuration = maxDuration
-		cfg.failSafeThrottleDuration = throttleDuration
+		cfg.staleIfError = true
+		cfg.staleMaxAge = maxAge
+		cfg.staleRetryAfter = retryAfter
 	}
 }
 

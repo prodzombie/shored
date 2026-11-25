@@ -1552,3 +1552,29 @@ func TestNegativeEagerThresholdNeverRefreshes(t *testing.T) {
 		t.Fatalf("GetOrSet with a negative threshold started a refresh: %d timers pending, want 0", n)
 	}
 }
+
+func TestSetDuringEagerRefreshIsNotOverwrittenByIt(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	refreshing := newGate()
+	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(2, nil), opts...), "the hit to return")
+	receive(t, refreshing.started, "the refresh to start")
+
+	if err := c.Set(ctx, "answer", 5); err != nil {
+		t.Fatalf("Set during the refresh: unexpected error: %v", err)
+	}
+	close(refreshing.release)
+	receive(t, finished, "the refresh to finish")
+
+	if v, ok, _ := c.Get(ctx, "answer"); !ok || v != 5 {
+		t.Fatalf("Get after the refresh: got (%d, %t), want the newer Set's (5, true)", v, ok)
+	}
+}

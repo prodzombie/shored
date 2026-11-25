@@ -1423,3 +1423,36 @@ func TestEagerRefreshFailingAfterExpiryStoresFailSafeFallback(t *testing.T) {
 		t.Fatalf("GetOrSet within the throttle after the failed refresh: got (%d, %v), want the fallback (1, nil)", v, err)
 	}
 }
+
+func TestEagerRefreshCompletesWhenJoinedCallerLeavesWithoutBackgroundCompletion(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	// No run lifetime, so the refresh outlives the value's expiry.
+	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultRunLifetime(0))
+	joined := make(chan struct{}, 1)
+	shored.OnJoin(c, func() { joined <- struct{}{} })
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	opts := []shored.EntryOption{shored.WithDuration(10 * time.Minute), shored.WithEagerRefresh(0.8)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	refreshing := newGate()
+	hitOpts := append(opts, shored.WithoutBackgroundCompletion())
+	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(2, nil), hitOpts...), "the hit to return")
+	receive(t, refreshing.started, "the refresh to start")
+	clock.Advance(2 * time.Minute)
+	missCtx, cancelMiss := context.WithCancel(ctx)
+	miss := getOrSetAsync(missCtx, c, "answer", failingFactory, opts...)
+	receive(t, joined, "the miss to join the refresh")
+
+	cancelMiss()
+	receive(t, miss, "the miss to leave")
+	close(refreshing.release)
+	receive(t, finished, "the refresh to finish")
+
+	if v, ok, _ := c.Get(ctx, "answer"); !ok || v != 2 {
+		t.Fatalf("Get after the refresh its only waiter left: got (%d, %t), want (2, true)", v, ok)
+	}
+}

@@ -86,6 +86,9 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 		}
 		fresh.stale, fresh.hasStale = e, true
 		fresh.eager = true
+		// Nobody waits for an eager refresh, so it always completes in the
+		// background, even if callers that join it later leave.
+		fresh.noBackgroundCompletion = false
 		t.runs[key] = fresh
 		return e.value, true, fresh, true
 	}

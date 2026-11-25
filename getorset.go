@@ -262,9 +262,10 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig
 	} else {
 		var zero V
 		v = zero
-		if r.eager {
+		if now := c.clock.Now(); r.eager && r.stale.isFresh(now) {
 			// Keep the value as it was, but stop refreshing it eagerly, so
-			// a failing source is not called again on every hit.
+			// a failing source is not called again on every hit. Once the
+			// value has expired, the run fails like any other.
 			e, store = r.stale, true
 			e.eagerAt = time.Time{}
 		} else if fb, ok := r.fallback(c.clock.Now(), cfg); ok {

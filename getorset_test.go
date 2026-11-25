@@ -1391,3 +1391,35 @@ func TestFailedEagerRefreshUnderFailSafeKeepsExpiry(t *testing.T) {
 		t.Fatalf("Get at 9:45 after the failed refresh: got (%d, %t), want (1, true)", v, ok)
 	}
 }
+
+func TestEagerRefreshFailingAfterExpiryStoresFailSafeFallback(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	// No run lifetime, so the refresh outlives the value's expiry.
+	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultRunLifetime(0))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	opts := []shored.EntryOption{
+		shored.WithDuration(10 * time.Minute),
+		shored.WithEagerRefresh(0.8),
+		shored.WithFailSafe(time.Hour, 30*time.Second),
+	}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	refreshing := newGate()
+	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(0, errDatabaseDown), opts...), "the hit to return")
+	receive(t, refreshing.started, "the refresh to start")
+	clock.Advance(2 * time.Minute)
+	close(refreshing.release)
+	receive(t, finished, "the failed refresh to finish")
+
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 2, nil
+	}, opts...)
+
+	if err != nil || v != 1 {
+		t.Fatalf("GetOrSet within the throttle after the failed refresh: got (%d, %v), want the fallback (1, nil)", v, err)
+	}
+}

@@ -16,7 +16,8 @@ func WithClock(clock Clock) Option {
 	return func(cfg *config) { cfg.clock = clock }
 }
 
-// WithDefaultTTL sets how long values stay in the cache when Set is given no TTL.
+// WithDefaultTTL sets how long values stay in the cache when Set or GetOrLoad
+// is given no TTL.
 func WithDefaultTTL(d time.Duration) Option {
 	return func(cfg *config) { cfg.defaultTTL = d }
 }

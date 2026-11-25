@@ -10,7 +10,7 @@
 - [x] Limit how long a factory run can block its key
 - [x] Keep `Set`, `Delete` and `Expire` made during a factory run from being overwritten by it
 - [x] Pin edge cases of per-call options
-- [ ] Eager refresh
+- [x] Eager refresh
 - [ ] Go-idiomatic names
   - `Factory` -> `Loader`
   - `GetOrSet` -> `GetOrLoad`

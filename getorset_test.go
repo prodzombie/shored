@@ -1496,3 +1496,36 @@ func TestHitAfterEagerRefreshOutlivedItsLifetimeDoesNotRefreshAgain(t *testing.T
 		t.Fatalf("GetOrSet after the refresh outlived its lifetime started another: %d timers pending, want 0", n)
 	}
 }
+
+func TestEagerRefreshByCallerWithoutOptionStoresValueThatIsNotEager(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	duration := shored.WithDuration(10 * time.Minute)
+	if err := c.Set(ctx, "answer", 1, duration, shored.WithEagerRefresh(0.8)); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	if _, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 2, nil
+	}, duration); err != nil {
+		t.Fatalf("GetOrSet past the threshold: unexpected error: %v", err)
+	}
+	receive(t, finished, "the refresh to finish")
+	// The refreshed value lives until minute 19; with the option, it would be due from minute 17.
+	clock.Advance(9 * time.Minute)
+
+	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 3, nil
+	}, duration)
+
+	if err != nil || v != 2 {
+		t.Fatalf("GetOrSet at minute 18: got (%d, %v), want the refreshed (2, nil)", v, err)
+	}
+	// A run starts its lifetime timer before GetOrSet returns.
+	if n := clock.Pending(); n != 0 {
+		t.Fatalf("GetOrSet at minute 18 refreshed a value stored without the option: %d timers pending, want 0", n)
+	}
+}

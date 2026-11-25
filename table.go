@@ -88,7 +88,7 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 		fresh.eager = true
 		// Nobody waits for an eager refresh, so it always completes in the
 		// background, even if callers that join it later leave.
-		fresh.noBackgroundCompletion = false
+		fresh.cancelWhenAbandoned = false
 		t.runs[key] = fresh
 		return e.value, true, fresh, true
 	}
@@ -103,7 +103,7 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 }
 
 // leave records that a caller stopped waiting for r before its result. When
-// the last one leaves a run without background completion, r is abandoned, so
+// the last one leaves a run that cancels when abandoned, r is abandoned, so
 // the next caller starts a new run. It reports whether it abandoned r: the
 // caller must then cancel r's factory.
 //
@@ -113,7 +113,7 @@ func (t *table[V]) leave(key string, r *run[V]) (abandoned bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r.waiters--
-	if r.waiters == 0 && r.noBackgroundCompletion {
+	if r.waiters == 0 && r.cancelWhenAbandoned {
 		t.unregister(key, r)
 		return true
 	}

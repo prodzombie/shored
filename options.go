@@ -32,15 +32,15 @@ func WithDefaultRunLifetime(d time.Duration) Option {
 type EntryOption func(*entryConfig)
 
 type entryConfig struct {
-	ttl                    time.Duration
-	staleIfError           bool
-	staleMaxAge            time.Duration
-	staleRetryAfter        time.Duration
-	fallbackAfter          time.Duration
-	timeout                time.Duration
-	runLifetime            time.Duration
-	noBackgroundCompletion bool
-	eagerRefreshThreshold  float64
+	ttl                   time.Duration
+	staleIfError          bool
+	staleMaxAge           time.Duration
+	staleRetryAfter       time.Duration
+	fallbackAfter         time.Duration
+	timeout               time.Duration
+	runLifetime           time.Duration
+	cancelWhenAbandoned   bool
+	eagerRefreshThreshold float64
 }
 
 // WithTTL sets how long the value stays in the cache.
@@ -71,11 +71,11 @@ func WithRunLifetime(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.runLifetime = d }
 }
 
-// WithoutBackgroundCompletion cancels the factory's context once no caller is
+// WithCancelWhenAbandoned cancels the factory's context once no caller is
 // waiting for the run started by this call, instead of letting the factory
 // finish in the background and cache its result.
-func WithoutBackgroundCompletion() EntryOption {
-	return func(cfg *entryConfig) { cfg.noBackgroundCompletion = true }
+func WithCancelWhenAbandoned() EntryOption {
+	return func(cfg *entryConfig) { cfg.cancelWhenAbandoned = true }
 }
 
 // WithEagerRefresh makes the stored value due for refresh once threshold, a

@@ -50,11 +50,11 @@ type run[V any] struct {
 	// caller sees it still pending once it has its answer.
 	lifetime Timer
 
-	// cancel cancels the factory's context. noBackgroundCompletion means a
+	// cancel cancels the factory's context. cancelWhenAbandoned means a
 	// caller that stops waiting cancels it. Both are set before r is
 	// registered, so every caller sees them.
-	cancel                 context.CancelFunc
-	noBackgroundCompletion bool
+	cancel              context.CancelFunc
+	cancelWhenAbandoned bool
 
 	// waiters counts the callers waiting for r, under the table's lock.
 	waiters int
@@ -109,10 +109,10 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 // That context keeps the caller's values but not its cancellation, so that a
 // caller giving up does not stop the factory: its result is still cached for
 // the next caller. Only the run itself cancels it: when its lifetime ends, or
-// when its callers stop waiting without background completion.
+// when its callers all stop waiting under WithCancelWhenAbandoned.
 func newRun[V any](ctx context.Context, cfg entryConfig) (*run[V], context.Context) {
 	factoryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	r := &run[V]{done: make(chan struct{}), cancel: cancel, noBackgroundCompletion: cfg.noBackgroundCompletion}
+	r := &run[V]{done: make(chan struct{}), cancel: cancel, cancelWhenAbandoned: cfg.cancelWhenAbandoned}
 	return r, factoryCtx
 }
 

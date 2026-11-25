@@ -1121,7 +1121,7 @@ func cancellableFactory(release <-chan struct{}, cancelled chan<- error) shored.
 	}
 }
 
-func TestFactoryIsCancelledWhenOnlyCallerTimesOutWithoutBackgroundCompletion(t *testing.T) {
+func TestFactoryIsCancelledWhenOnlyCallerTimesOutWithCancelWhenAbandoned(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	timeout := 100 * time.Millisecond
@@ -1130,7 +1130,7 @@ func TestFactoryIsCancelledWhenOnlyCallerTimesOutWithoutBackgroundCompletion(t *
 	cancelled := make(chan error, 1)
 
 	caller := getOrSetAsync(context.Background(), c, "answer", cancellableFactory(release, cancelled),
-		shored.WithTimeout(timeout), shored.WithoutBackgroundCompletion())
+		shored.WithTimeout(timeout), shored.WithCancelWhenAbandoned())
 	waitForTimers(t, clock, 2)
 	clock.Advance(timeout)
 	if r := receive(t, caller, "GetOrSet to time out"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
@@ -1158,7 +1158,7 @@ func TestFactoryIsCancelledOnlyWhenLastCallerLeaves(t *testing.T) {
 		factoryCtx <- ctx
 		<-release
 		return 7, nil
-	}, shored.WithTimeout(starterTimeout), shored.WithoutBackgroundCompletion())
+	}, shored.WithTimeout(starterTimeout), shored.WithCancelWhenAbandoned())
 	fctx := receive(t, factoryCtx, "the factory to start")
 	joiner := getOrSetAsync(ctx, c, "answer", failingFactory, shored.WithTimeout(joinerTimeout))
 	receive(t, joined, "the joiner to attach to the run")
@@ -1177,7 +1177,7 @@ func TestFactoryIsCancelledOnlyWhenLastCallerLeaves(t *testing.T) {
 	}
 }
 
-func TestNewRunStartsAfterLastCallerLeftWithoutBackgroundCompletion(t *testing.T) {
+func TestNewRunStartsAfterLastCallerLeftWithCancelWhenAbandoned(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -1186,7 +1186,7 @@ func TestNewRunStartsAfterLastCallerLeftWithoutBackgroundCompletion(t *testing.T
 	defer close(g.release)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil),
-		shored.WithTimeout(timeout), shored.WithoutBackgroundCompletion())
+		shored.WithTimeout(timeout), shored.WithCancelWhenAbandoned())
 	waitForTimers(t, clock, 2)
 	clock.Advance(timeout)
 	receive(t, caller, "the only caller to time out")
@@ -1200,7 +1200,7 @@ func TestNewRunStartsAfterLastCallerLeftWithoutBackgroundCompletion(t *testing.T
 	}
 }
 
-func TestFactoryIsCancelledWhenOnlyCallerContextEndsWithoutBackgroundCompletion(t *testing.T) {
+func TestFactoryIsCancelledWhenOnlyCallerContextEndsWithCancelWhenAbandoned(t *testing.T) {
 	c := shored.New[int]()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -1212,7 +1212,7 @@ func TestFactoryIsCancelledWhenOnlyCallerContextEndsWithoutBackgroundCompletion(
 		factoryCtx <- ctx
 		<-release
 		return 7, nil
-	}, shored.WithoutBackgroundCompletion())
+	}, shored.WithCancelWhenAbandoned())
 	fctx := receive(t, factoryCtx, "the factory to start")
 
 	cancel()
@@ -1424,7 +1424,7 @@ func TestEagerRefreshFailingAfterExpiryStoresStaleFallback(t *testing.T) {
 	}
 }
 
-func TestEagerRefreshCompletesWhenJoinedCallerLeavesWithoutBackgroundCompletion(t *testing.T) {
+func TestEagerRefreshCompletesWhenJoinedCallerLeavesWithCancelWhenAbandoned(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	// No run lifetime, so the refresh outlives the value's expiry.
@@ -1439,7 +1439,7 @@ func TestEagerRefreshCompletesWhenJoinedCallerLeavesWithoutBackgroundCompletion(
 	}
 	clock.Advance(9 * time.Minute)
 	refreshing := newGate()
-	hitOpts := append(opts, shored.WithoutBackgroundCompletion())
+	hitOpts := append(opts, shored.WithCancelWhenAbandoned())
 	receive(t, getOrSetAsync(ctx, c, "answer", refreshing.factory(2, nil), hitOpts...), "the hit to return")
 	receive(t, refreshing.started, "the refresh to start")
 	clock.Advance(2 * time.Minute)

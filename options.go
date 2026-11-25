@@ -6,9 +6,9 @@ import "time"
 type Option func(*config)
 
 type config struct {
-	clock              Clock
-	defaultTTL         time.Duration
-	defaultRunLifetime time.Duration
+	clock               Clock
+	defaultTTL          time.Duration
+	defaultLoadLifetime time.Duration
 }
 
 // WithClock makes the cache read the time from clock instead of the system clock.
@@ -21,11 +21,11 @@ func WithDefaultTTL(d time.Duration) Option {
 	return func(cfg *config) { cfg.defaultTTL = d }
 }
 
-// WithDefaultRunLifetime sets how long a factory run can keep its key busy
-// when GetOrSet is given no run lifetime. It is one minute unless set.
+// WithDefaultLoadLifetime sets how long a factory run can keep its key busy
+// when GetOrSet is given no load lifetime. It is one minute unless set.
 // Zero means no limit; a negative d has already expired.
-func WithDefaultRunLifetime(d time.Duration) Option {
-	return func(cfg *config) { cfg.defaultRunLifetime = d }
+func WithDefaultLoadLifetime(d time.Duration) Option {
+	return func(cfg *config) { cfg.defaultLoadLifetime = d }
 }
 
 // EntryOption configures a single call that stores a value.
@@ -102,7 +102,7 @@ func WithStaleIfError(maxAge, retryAfter time.Duration) EntryOption {
 
 // resolve applies opts on top of the cache's defaults.
 func (c *Cache[V]) resolve(opts []EntryOption) entryConfig {
-	cfg := entryConfig{ttl: c.defaultTTL, loadLifetime: c.defaultRunLifetime}
+	cfg := entryConfig{ttl: c.defaultTTL, loadLifetime: c.defaultLoadLifetime}
 	for _, opt := range opts {
 		opt(&cfg)
 	}

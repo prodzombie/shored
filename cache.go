@@ -9,17 +9,17 @@ import (
 // defaultTTL is how long a value stays in the cache when no TTL is given.
 const defaultTTL = 30 * time.Second
 
-// defaultRunLifetime is how long a factory run can keep its key busy when no
+// defaultLoadLifetime is how long a factory run can keep its key busy when no
 // lifetime is given.
-const defaultRunLifetime = time.Minute
+const defaultLoadLifetime = time.Minute
 
 // Cache stores values of type V under string keys.
 // It is safe for concurrent use by multiple goroutines.
 type Cache[V any] struct {
-	clock              Clock
-	defaultTTL         time.Duration
-	defaultRunLifetime time.Duration
-	table              *table[V]
+	clock               Clock
+	defaultTTL          time.Duration
+	defaultLoadLifetime time.Duration
+	table               *table[V]
 
 	// onJoin, if set, is called when a GetOrSet call attaches to a factory
 	// run that is already in progress. Only tests set it.
@@ -32,15 +32,15 @@ type Cache[V any] struct {
 
 // New returns an empty cache.
 func New[V any](opts ...Option) *Cache[V] {
-	cfg := config{clock: realClock{}, defaultTTL: defaultTTL, defaultRunLifetime: defaultRunLifetime}
+	cfg := config{clock: realClock{}, defaultTTL: defaultTTL, defaultLoadLifetime: defaultLoadLifetime}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
 	return &Cache[V]{
-		clock:              cfg.clock,
-		defaultTTL:         cfg.defaultTTL,
-		defaultRunLifetime: cfg.defaultRunLifetime,
-		table:              newTable[V](),
+		clock:               cfg.clock,
+		defaultTTL:          cfg.defaultTTL,
+		defaultLoadLifetime: cfg.defaultLoadLifetime,
+		table:               newTable[V](),
 	}
 }
 

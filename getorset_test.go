@@ -1047,10 +1047,10 @@ func TestLoadLifetimeDefaultsToOneMinute(t *testing.T) {
 	}
 }
 
-func TestDefaultRunLifetimeGivenToNewReplacesBuiltInDefault(t *testing.T) {
+func TestDefaultLoadLifetimeGivenToNewReplacesBuiltInDefault(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	lifetime := 30 * time.Second
-	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultRunLifetime(lifetime))
+	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultLoadLifetime(lifetime))
 	g := newGate()
 	defer close(g.release)
 
@@ -1071,7 +1071,7 @@ func TestZeroLoadLifetimeMeansNoLimit(t *testing.T) {
 		callOpts  []shored.EntryOption
 	}{
 		{name: "per call", callOpts: []shored.EntryOption{shored.WithLoadLifetime(0)}},
-		{name: "cache default", cacheOpts: []shored.Option{shored.WithDefaultRunLifetime(0)}},
+		{name: "cache default", cacheOpts: []shored.Option{shored.WithDefaultLoadLifetime(0)}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1309,8 +1309,8 @@ func TestDueHitWhileRefreshRunsStartsNoSecondRun(t *testing.T) {
 func TestMissAfterExpiryJoinsRunningEagerRefresh(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	// No run lifetime, so the refresh outlives the value's expiry.
-	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultRunLifetime(0))
+	// No load lifetime, so the refresh outlives the value's expiry.
+	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultLoadLifetime(0))
 	joined := make(chan struct{}, 1)
 	shored.OnJoin(c, func() { joined <- struct{}{} })
 	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
@@ -1395,8 +1395,8 @@ func TestFailedEagerRefreshUnderStaleIfErrorKeepsExpiry(t *testing.T) {
 func TestEagerRefreshFailingAfterExpiryStoresStaleFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	// No run lifetime, so the refresh outlives the value's expiry.
-	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultRunLifetime(0))
+	// No load lifetime, so the refresh outlives the value's expiry.
+	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultLoadLifetime(0))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
 	opts := []shored.EntryOption{
@@ -1427,8 +1427,8 @@ func TestEagerRefreshFailingAfterExpiryStoresStaleFallback(t *testing.T) {
 func TestEagerRefreshCompletesWhenJoinedCallerLeavesWithCancelWhenAbandoned(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	// No run lifetime, so the refresh outlives the value's expiry.
-	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultRunLifetime(0))
+	// No load lifetime, so the refresh outlives the value's expiry.
+	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultLoadLifetime(0))
 	joined := make(chan struct{}, 1)
 	shored.OnJoin(c, func() { joined <- struct{}{} })
 	finished := make(chan struct{}, 1)

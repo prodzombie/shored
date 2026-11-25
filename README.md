@@ -17,7 +17,7 @@
   - `ErrFactoryTimeout` -> `ErrLoadTimeout`
   - `WithDuration` -> `WithTTL`
   - `WithDefaultDuration` -> `WithDefaultTTL`
-  - `WithFailSafe` -> `WithStaleIfError`
+  - `WithFailSafe` -> `WithStaleIfError` RFC 5861
   - `WithSoftTimeout` -> `WithFallbackAfter`
   - `WithHardTimeout` -> `WithTimeout`
   - `WithoutBackgroundCompletion` -> `WithCancelWhenAbandoned`

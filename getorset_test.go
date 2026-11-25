@@ -882,14 +882,14 @@ func TestZeroTimeoutsMeanNoTimeout(t *testing.T) {
 	}
 }
 
-func TestCallerIsReleasedWhenRunLifetimeEnds(t *testing.T) {
+func TestCallerIsReleasedWhenLoadLifetimeEnds(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	lifetime := time.Minute
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithRunLifetime(lifetime))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 
 	clock.Advance(lifetime)
@@ -900,7 +900,7 @@ func TestCallerIsReleasedWhenRunLifetimeEnds(t *testing.T) {
 	}
 }
 
-func TestNewRunStartsAfterStuckRunLifetimeEnds(t *testing.T) {
+func TestNewRunStartsAfterStuckLoadLifetimeEnds(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -908,7 +908,7 @@ func TestNewRunStartsAfterStuckRunLifetimeEnds(t *testing.T) {
 	g := newGate()
 	defer close(g.release)
 
-	stuck := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), shored.WithRunLifetime(lifetime))
+	stuck := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 	clock.Advance(lifetime)
 	receive(t, stuck, "the stuck run's caller to be released")
@@ -931,7 +931,7 @@ func TestLateResultOfRunPastLifetimeIsDiscarded(t *testing.T) {
 	lifetime := time.Minute
 	g := newGate()
 
-	stuck := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), shored.WithRunLifetime(lifetime))
+	stuck := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 	clock.Advance(lifetime)
 	receive(t, stuck, "the stuck run's caller to be released")
@@ -956,7 +956,7 @@ func TestStuckRunFinishingLateKeepsNewerRunRegistered(t *testing.T) {
 	stuckGate := newGate()
 	newerGate := newGate()
 
-	stuck := getOrSetAsync(ctx, c, "answer", stuckGate.factory(7, nil), shored.WithRunLifetime(lifetime))
+	stuck := getOrSetAsync(ctx, c, "answer", stuckGate.factory(7, nil), shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 	clock.Advance(lifetime)
 	receive(t, stuck, "the stuck run's caller to be released")
@@ -980,7 +980,7 @@ func TestStuckRunFinishingLateKeepsNewerRunRegistered(t *testing.T) {
 	}
 }
 
-func TestFactoryContextIsCancelledWhenRunLifetimeEnds(t *testing.T) {
+func TestFactoryContextIsCancelledWhenLoadLifetimeEnds(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	lifetime := time.Minute
@@ -996,7 +996,7 @@ func TestFactoryContextIsCancelledWhenRunLifetimeEnds(t *testing.T) {
 		case <-release:
 			return 7, nil
 		}
-	}, shored.WithRunLifetime(lifetime))
+	}, shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 
 	clock.Advance(lifetime)
@@ -1006,7 +1006,7 @@ func TestFactoryContextIsCancelledWhenRunLifetimeEnds(t *testing.T) {
 	}
 }
 
-func TestRunLifetimeEndReturnsStaleFallback(t *testing.T) {
+func TestLoadLifetimeEndReturnsStaleFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -1021,7 +1021,7 @@ func TestRunLifetimeEndReturnsStaleFallback(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithRunLifetime(lifetime))
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithLoadLifetime(lifetime))
 	waitForTimers(t, clock, 1)
 	clock.Advance(lifetime)
 	r := receive(t, caller, "GetOrSet to return when the run's lifetime ends")
@@ -1031,7 +1031,7 @@ func TestRunLifetimeEndReturnsStaleFallback(t *testing.T) {
 	}
 }
 
-func TestRunLifetimeDefaultsToOneMinute(t *testing.T) {
+func TestLoadLifetimeDefaultsToOneMinute(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	g := newGate()
@@ -1064,13 +1064,13 @@ func TestDefaultRunLifetimeGivenToNewReplacesBuiltInDefault(t *testing.T) {
 	}
 }
 
-func TestZeroRunLifetimeMeansNoLimit(t *testing.T) {
+func TestZeroLoadLifetimeMeansNoLimit(t *testing.T) {
 	cases := []struct {
 		name      string
 		cacheOpts []shored.Option
 		callOpts  []shored.EntryOption
 	}{
-		{name: "per call", callOpts: []shored.EntryOption{shored.WithRunLifetime(0)}},
+		{name: "per call", callOpts: []shored.EntryOption{shored.WithLoadLifetime(0)}},
 		{name: "cache default", cacheOpts: []shored.Option{shored.WithDefaultRunLifetime(0)}},
 	}
 	for _, tc := range cases {
@@ -1093,13 +1093,13 @@ func TestZeroRunLifetimeMeansNoLimit(t *testing.T) {
 	}
 }
 
-func TestNegativeRunLifetimeEndsRunAtOnce(t *testing.T) {
+func TestNegativeLoadLifetimeEndsRunAtOnce(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithRunLifetime(-time.Nanosecond))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithLoadLifetime(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
 	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
@@ -1467,7 +1467,7 @@ func TestHitAfterEagerRefreshOutlivedItsLifetimeDoesNotRefreshAgain(t *testing.T
 	opts := []shored.EntryOption{
 		shored.WithTTL(10 * time.Minute),
 		shored.WithRefreshAfter(0.8),
-		shored.WithRunLifetime(lifetime),
+		shored.WithLoadLifetime(lifetime),
 	}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)

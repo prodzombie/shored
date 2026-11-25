@@ -121,8 +121,8 @@ func newRun[V any](ctx context.Context, cfg entryConfig) (*run[V], context.Conte
 // that timer first. It does not wait for the result.
 func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], factory Factory[V], cfg entryConfig) {
 	// A negative lifetime has already expired: its timer fires at once.
-	if cfg.runLifetime != 0 {
-		r.lifetime = c.clock.NewTimer(cfg.runLifetime)
+	if cfg.loadLifetime != 0 {
+		r.lifetime = c.clock.NewTimer(cfg.loadLifetime)
 		go c.endAtLifetime(key, r)
 	}
 	go c.execute(ctx, key, r, factory, cfg)

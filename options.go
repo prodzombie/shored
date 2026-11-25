@@ -38,7 +38,7 @@ type entryConfig struct {
 	staleRetryAfter     time.Duration
 	fallbackAfter       time.Duration
 	timeout             time.Duration
-	runLifetime         time.Duration
+	loadLifetime        time.Duration
 	cancelWhenAbandoned bool
 	refreshAfter        float64
 }
@@ -62,13 +62,13 @@ func WithTimeout(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.timeout = d }
 }
 
-// WithRunLifetime limits how long the factory run started by this call can
+// WithLoadLifetime limits how long the factory run started by this call can
 // keep its key busy. When d elapses, the factory's context is cancelled, the
 // next caller starts a new run, and callers still waiting are released with
 // ErrFactoryTimeout, or their stale fallback. It overrides the cache's
 // default. Zero means no limit; a negative d has already expired.
-func WithRunLifetime(d time.Duration) EntryOption {
-	return func(cfg *entryConfig) { cfg.runLifetime = d }
+func WithLoadLifetime(d time.Duration) EntryOption {
+	return func(cfg *entryConfig) { cfg.loadLifetime = d }
 }
 
 // WithCancelWhenAbandoned cancels the factory's context once no caller is
@@ -102,7 +102,7 @@ func WithStaleIfError(maxAge, retryAfter time.Duration) EntryOption {
 
 // resolve applies opts on top of the cache's defaults.
 func (c *Cache[V]) resolve(opts []EntryOption) entryConfig {
-	cfg := entryConfig{ttl: c.defaultTTL, runLifetime: c.defaultRunLifetime}
+	cfg := entryConfig{ttl: c.defaultTTL, loadLifetime: c.defaultRunLifetime}
 	for _, opt := range opts {
 		opt(&cfg)
 	}

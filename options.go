@@ -37,7 +37,7 @@ type entryConfig struct {
 	staleMaxAge            time.Duration
 	staleRetryAfter        time.Duration
 	fallbackAfter          time.Duration
-	hardTimeout            time.Duration
+	timeout                time.Duration
 	runLifetime            time.Duration
 	noBackgroundCompletion bool
 	eagerRefreshThreshold  float64
@@ -55,11 +55,11 @@ func WithFallbackAfter(d time.Duration) EntryOption {
 	return func(cfg *entryConfig) { cfg.fallbackAfter = d }
 }
 
-// WithHardTimeout makes GetOrSet stop waiting for the factory after d and
+// WithTimeout makes GetOrSet stop waiting for the factory after d and
 // return the stale fallback if there is one, or ErrFactoryTimeout.
-// Zero means no hard timeout; a negative d has already expired.
-func WithHardTimeout(d time.Duration) EntryOption {
-	return func(cfg *entryConfig) { cfg.hardTimeout = d }
+// Zero means no timeout; a negative d has already expired.
+func WithTimeout(d time.Duration) EntryOption {
+	return func(cfg *entryConfig) { cfg.timeout = d }
 }
 
 // WithRunLifetime limits how long the factory run started by this call can

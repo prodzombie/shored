@@ -443,18 +443,18 @@ func TestWithoutStaleIfErrorOnCallFactoryErrorIsReturned(t *testing.T) {
 	}
 }
 
-func TestHardTimeoutFailsWithErrFactoryTimeout(t *testing.T) {
+func TestTimeoutFailsWithErrFactoryTimeout(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	hardTimeout := 100 * time.Millisecond
+	timeout := 100 * time.Millisecond
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(42, nil), shored.WithHardTimeout(hardTimeout))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(42, nil), shored.WithTimeout(timeout))
 	waitForTimers(t, clock, 2)
 
-	clock.Advance(hardTimeout)
-	r := receive(t, caller, "GetOrSet to return after the hard timeout")
+	clock.Advance(timeout)
+	r := receive(t, caller, "GetOrSet to return after the timeout")
 
 	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
 		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
@@ -532,7 +532,7 @@ func TestTimersAreStoppedWhenFactoryAnswersFirst(t *testing.T) {
 
 	v, err := c.GetOrSet(ctx, "answer", func(ctx context.Context) (int, error) {
 		return 7, nil
-	}, staleIfError, shored.WithFallbackAfter(100*time.Millisecond), shored.WithHardTimeout(time.Second))
+	}, staleIfError, shored.WithFallbackAfter(100*time.Millisecond), shored.WithTimeout(time.Second))
 	if err != nil || v != 7 {
 		t.Fatalf("GetOrSet with a fast factory: got (%d, %v), want (7, nil)", v, err)
 	}
@@ -546,7 +546,7 @@ func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	hardTimeout := 100 * time.Millisecond
+	timeout := 100 * time.Millisecond
 	g := newGate()
 
 	first := getOrSetAsync(ctx, c, "answer", g.factory(42, nil))
@@ -555,12 +555,12 @@ func TestJoiningCallerUsesItsOwnTimeout(t *testing.T) {
 	joiner := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {
 		t.Error("joiner's factory called while a run is in progress")
 		return 0, nil
-	}, shored.WithHardTimeout(hardTimeout))
+	}, shored.WithTimeout(timeout))
 	waitForTimers(t, clock, 2)
 
-	clock.Advance(hardTimeout)
+	clock.Advance(timeout)
 	if r := receive(t, joiner, "the joiner to time out"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("joiner past its hard timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+		t.Fatalf("joiner past its timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 
 	close(g.release)
@@ -575,7 +575,7 @@ func TestFallbackAfterIsIgnoredWithoutFallback(t *testing.T) {
 	fallbackAfter := 100 * time.Millisecond
 	g := newGate()
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithStaleIfError(time.Hour, 30*time.Second), shored.WithFallbackAfter(fallbackAfter), shored.WithHardTimeout(10*fallbackAfter))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(7, nil), shored.WithStaleIfError(time.Hour, 30*time.Second), shored.WithFallbackAfter(fallbackAfter), shored.WithTimeout(10*fallbackAfter))
 	waitForTimers(t, clock, 2)
 
 	clock.Advance(fallbackAfter)
@@ -587,12 +587,12 @@ func TestFallbackAfterIsIgnoredWithoutFallback(t *testing.T) {
 	}
 }
 
-func TestHardTimeoutReturnsStaleFallback(t *testing.T) {
+func TestTimeoutReturnsStaleFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	ttl := time.Minute
-	hardTimeout := 100 * time.Millisecond
+	timeout := 100 * time.Millisecond
 	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
 	g := newGate()
 	defer close(g.release)
@@ -602,28 +602,28 @@ func TestHardTimeoutReturnsStaleFallback(t *testing.T) {
 	}
 	clock.Advance(ttl + time.Nanosecond)
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithHardTimeout(hardTimeout))
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError, shored.WithTimeout(timeout))
 	waitForTimers(t, clock, 2)
 
-	clock.Advance(hardTimeout)
-	r := receive(t, caller, "GetOrSet to return after the hard timeout")
+	clock.Advance(timeout)
+	r := receive(t, caller, "GetOrSet to return after the timeout")
 
 	if r.err != nil || r.value != 42 {
-		t.Fatalf("GetOrSet past the hard timeout with a fallback: got (%d, %v), want stale (42, nil)", r.value, r.err)
+		t.Fatalf("GetOrSet past the timeout with a fallback: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
 }
 
-func TestFactoryFinishingAfterHardTimeoutIsCached(t *testing.T) {
+func TestFactoryFinishingAfterTimeoutIsCached(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	hardTimeout := 100 * time.Millisecond
+	timeout := 100 * time.Millisecond
 	g := newGate()
 
-	caller := getOrSetAsync(ctx, c, "answer", g.factory(42, nil), shored.WithHardTimeout(hardTimeout))
+	caller := getOrSetAsync(ctx, c, "answer", g.factory(42, nil), shored.WithTimeout(timeout))
 	waitForTimers(t, clock, 2)
-	clock.Advance(hardTimeout)
-	if r := receive(t, caller, "GetOrSet to return after the hard timeout"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
+	clock.Advance(timeout)
+	if r := receive(t, caller, "GetOrSet to return after the timeout"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
 		t.Fatalf("GetOrSet with a slow factory: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 
@@ -799,17 +799,17 @@ func TestJoinerWithStaleIfErrorGetsFallback(t *testing.T) {
 	}
 }
 
-func TestNegativeHardTimeoutFailsAtOnce(t *testing.T) {
+func TestNegativeTimeoutFailsAtOnce(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
 	g := newGate()
 	defer close(g.release)
 
-	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(42, nil), shored.WithHardTimeout(-time.Nanosecond))
+	caller := getOrSetAsync(context.Background(), c, "answer", g.factory(42, nil), shored.WithTimeout(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
 	if !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("GetOrSet with a negative hard timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+		t.Fatalf("GetOrSet with a negative timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 }
 
@@ -835,7 +835,7 @@ func TestNegativeFallbackAfterReturnsFallbackAtOnce(t *testing.T) {
 	}
 }
 
-func TestNegativeHardTimeoutWinsOverPositiveFallbackAfter(t *testing.T) {
+func TestNegativeTimeoutWinsOverPositiveFallbackAfter(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
@@ -850,11 +850,11 @@ func TestNegativeHardTimeoutWinsOverPositiveFallbackAfter(t *testing.T) {
 	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError,
-		shored.WithFallbackAfter(100*time.Millisecond), shored.WithHardTimeout(-time.Nanosecond))
+		shored.WithFallbackAfter(100*time.Millisecond), shored.WithTimeout(-time.Nanosecond))
 	r := receive(t, caller, "GetOrSet to return without the clock advancing")
 
 	if r.err != nil || r.value != 42 {
-		t.Fatalf("GetOrSet with a negative hard timeout and a positive fallback delay: got (%d, %v), want stale (42, nil)", r.value, r.err)
+		t.Fatalf("GetOrSet with a negative timeout and a positive fallback delay: got (%d, %v), want stale (42, nil)", r.value, r.err)
 	}
 }
 
@@ -872,7 +872,7 @@ func TestZeroTimeoutsMeanNoTimeout(t *testing.T) {
 	clock.Advance(ttl + time.Nanosecond)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil), staleIfError,
-		shored.WithFallbackAfter(0), shored.WithHardTimeout(0))
+		shored.WithFallbackAfter(0), shored.WithTimeout(0))
 	receive(t, g.started, "the factory to start")
 	close(g.release)
 	r := receive(t, caller, "GetOrSet to return the factory's value")
@@ -1124,17 +1124,17 @@ func cancellableFactory(release <-chan struct{}, cancelled chan<- error) shored.
 func TestFactoryIsCancelledWhenOnlyCallerTimesOutWithoutBackgroundCompletion(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	hardTimeout := 100 * time.Millisecond
+	timeout := 100 * time.Millisecond
 	release := make(chan struct{})
 	defer close(release)
 	cancelled := make(chan error, 1)
 
 	caller := getOrSetAsync(context.Background(), c, "answer", cancellableFactory(release, cancelled),
-		shored.WithHardTimeout(hardTimeout), shored.WithoutBackgroundCompletion())
+		shored.WithTimeout(timeout), shored.WithoutBackgroundCompletion())
 	waitForTimers(t, clock, 2)
-	clock.Advance(hardTimeout)
+	clock.Advance(timeout)
 	if r := receive(t, caller, "GetOrSet to time out"); !errors.Is(r.err, shored.ErrFactoryTimeout) {
-		t.Fatalf("GetOrSet past the hard timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
+		t.Fatalf("GetOrSet past the timeout: got (%d, %v), want error %v", r.value, r.err, shored.ErrFactoryTimeout)
 	}
 
 	if err := receive(t, cancelled, "the factory's context to be cancelled"); !errors.Is(err, context.Canceled) {
@@ -1158,9 +1158,9 @@ func TestFactoryIsCancelledOnlyWhenLastCallerLeaves(t *testing.T) {
 		factoryCtx <- ctx
 		<-release
 		return 7, nil
-	}, shored.WithHardTimeout(starterTimeout), shored.WithoutBackgroundCompletion())
+	}, shored.WithTimeout(starterTimeout), shored.WithoutBackgroundCompletion())
 	fctx := receive(t, factoryCtx, "the factory to start")
-	joiner := getOrSetAsync(ctx, c, "answer", failingFactory, shored.WithHardTimeout(joinerTimeout))
+	joiner := getOrSetAsync(ctx, c, "answer", failingFactory, shored.WithTimeout(joinerTimeout))
 	receive(t, joined, "the joiner to attach to the run")
 	waitForTimers(t, clock, 3)
 
@@ -1181,14 +1181,14 @@ func TestNewRunStartsAfterLastCallerLeftWithoutBackgroundCompletion(t *testing.T
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	hardTimeout := 100 * time.Millisecond
+	timeout := 100 * time.Millisecond
 	g := newGate()
 	defer close(g.release)
 
 	caller := getOrSetAsync(ctx, c, "answer", g.factory(7, nil),
-		shored.WithHardTimeout(hardTimeout), shored.WithoutBackgroundCompletion())
+		shored.WithTimeout(timeout), shored.WithoutBackgroundCompletion())
 	waitForTimers(t, clock, 2)
-	clock.Advance(hardTimeout)
+	clock.Advance(timeout)
 	receive(t, caller, "the only caller to time out")
 
 	next := getOrSetAsync(ctx, c, "answer", func(ctx context.Context) (int, error) {

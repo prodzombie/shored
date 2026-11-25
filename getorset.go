@@ -9,7 +9,7 @@ import (
 )
 
 // ErrFactoryTimeout is returned by GetOrSet when the factory takes longer
-// than the call's hard timeout.
+// than the call's timeout.
 var ErrFactoryTimeout = errors.New("shored: factory timed out")
 
 // alreadyExpired is closed, so receiving from it never blocks: it stands in
@@ -209,11 +209,11 @@ func (r *run[V]) failedEager(now time.Time) (entry[V], bool) {
 }
 
 // timeout returns how long a caller waits for r under cfg: zero for no limit,
-// negative for a timeout that has already expired. A timeout of zero is
-// unset. The fallback delay applies only when there is a fallback to return
-// instead, and the hard timeout caps it.
+// negative for a limit that has already expired. A zero timeout or fallback
+// delay is unset. The fallback delay applies only when there is a fallback
+// to return instead, and the timeout caps it.
 func (c *Cache[V]) timeout(r *run[V], cfg entryConfig) time.Duration {
-	d := cfg.hardTimeout
+	d := cfg.timeout
 	canFallBack := cfg.fallbackAfter != 0 && r.hasFallback(c.clock.Now(), cfg)
 	if canFallBack && (d == 0 || cfg.fallbackAfter < d) {
 		d = cfg.fallbackAfter

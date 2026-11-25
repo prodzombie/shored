@@ -18,7 +18,7 @@ type result struct {
 
 // getOrSetAsync calls GetOrSet on its own goroutine and delivers the result,
 // so a test can act while the call is still waiting.
-func getOrSetAsync(ctx context.Context, c *shored.Cache[int], key string, factory shored.Factory[int], opts ...shored.EntryOption) <-chan result {
+func getOrSetAsync(ctx context.Context, c *shored.Cache[int], key string, factory shored.Factory[int], opts ...shored.CallOption) <-chan result {
 	ch := make(chan result, 1)
 	go func() {
 		v, err := c.GetOrSet(ctx, key, factory, opts...)

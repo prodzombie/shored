@@ -19,7 +19,7 @@ type entry[V any] struct {
 }
 
 // newEntry builds the entry for value under cfg, starting now.
-func (c *Cache[V]) newEntry(value V, cfg entryConfig) entry[V] {
+func (c *Cache[V]) newEntry(value V, cfg callConfig) entry[V] {
 	now := c.clock.Now()
 	e := entry[V]{
 		value:     value,

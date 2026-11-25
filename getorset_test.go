@@ -1068,9 +1068,9 @@ func TestZeroLoadLifetimeMeansNoLimit(t *testing.T) {
 	cases := []struct {
 		name      string
 		cacheOpts []shored.Option
-		callOpts  []shored.EntryOption
+		callOpts  []shored.CallOption
 	}{
-		{name: "per call", callOpts: []shored.EntryOption{shored.WithLoadLifetime(0)}},
+		{name: "per call", callOpts: []shored.CallOption{shored.WithLoadLifetime(0)}},
 		{name: "cache default", cacheOpts: []shored.Option{shored.WithDefaultLoadLifetime(0)}},
 	}
 	for _, tc := range cases {
@@ -1231,7 +1231,7 @@ func TestHitPastEagerThresholdReturnsCachedValueAndRefreshesInBackground(t *test
 	c := shored.New[int](shored.WithClock(clock))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1256,7 +1256,7 @@ func TestHitAtEagerThresholdDoesNotRefresh(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1281,7 +1281,7 @@ func TestDueHitWhileRefreshRunsStartsNoSecondRun(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1313,7 +1313,7 @@ func TestMissAfterExpiryJoinsRunningEagerRefresh(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultLoadLifetime(0))
 	joined := make(chan struct{}, 1)
 	shored.OnJoin(c, func() { joined <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1341,7 +1341,7 @@ func TestHitAfterFailedEagerRefreshDoesNotRefreshAgain(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1371,7 +1371,7 @@ func TestFailedEagerRefreshUnderStaleIfErrorKeepsExpiry(t *testing.T) {
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
 	// A fallback stored at minute 9 would expire at 9:30, before the value's 10:00.
-	opts := []shored.EntryOption{
+	opts := []shored.CallOption{
 		shored.WithTTL(10 * time.Minute),
 		shored.WithRefreshAfter(0.8),
 		shored.WithStaleIfError(time.Hour, 30*time.Second),
@@ -1399,7 +1399,7 @@ func TestEagerRefreshFailingAfterExpiryStoresStaleFallback(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultLoadLifetime(0))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{
+	opts := []shored.CallOption{
 		shored.WithTTL(10 * time.Minute),
 		shored.WithRefreshAfter(0.8),
 		shored.WithStaleIfError(time.Hour, 30*time.Second),
@@ -1433,7 +1433,7 @@ func TestEagerRefreshCompletesWhenJoinedCallerLeavesWithCancelWhenAbandoned(t *t
 	shored.OnJoin(c, func() { joined <- struct{}{} })
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1464,7 +1464,7 @@ func TestHitAfterEagerRefreshOutlivedItsLifetimeDoesNotRefreshAgain(t *testing.T
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
 	lifetime := 30 * time.Second
-	opts := []shored.EntryOption{
+	opts := []shored.CallOption{
 		shored.WithTTL(10 * time.Minute),
 		shored.WithRefreshAfter(0.8),
 		shored.WithLoadLifetime(lifetime),
@@ -1534,7 +1534,7 @@ func TestNegativeEagerThresholdNeverRefreshes(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))
-	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(-0.5)}
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(-0.5)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -1559,7 +1559,7 @@ func TestSetDuringEagerRefreshIsNotOverwrittenByIt(t *testing.T) {
 	c := shored.New[int](shored.WithClock(clock))
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
-	opts := []shored.EntryOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}

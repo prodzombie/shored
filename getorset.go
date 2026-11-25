@@ -81,7 +81,7 @@ func (r *run[V]) release(v V, err error) {
 // stored, how long the run can last, whether it completes in the background,
 // and which stale fallback is stored when the factory fails. Each caller
 // applies its own timeouts and stale-if-error to what it returns.
-func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...EntryOption) (V, error) {
+func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V], opts ...CallOption) (V, error) {
 	cfg := c.resolve(opts)
 
 	fresh, factoryCtx := newRun[V](ctx, cfg)
@@ -110,7 +110,7 @@ func (c *Cache[V]) GetOrSet(ctx context.Context, key string, factory Factory[V],
 // caller giving up does not stop the factory: its result is still cached for
 // the next caller. Only the run itself cancels it: when its lifetime ends, or
 // when its callers all stop waiting under WithCancelWhenAbandoned.
-func newRun[V any](ctx context.Context, cfg entryConfig) (*run[V], context.Context) {
+func newRun[V any](ctx context.Context, cfg callConfig) (*run[V], context.Context) {
 	factoryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r := &run[V]{done: make(chan struct{}), cancel: cancel, cancelWhenAbandoned: cfg.cancelWhenAbandoned}
 	return r, factoryCtx
@@ -119,7 +119,7 @@ func newRun[V any](ctx context.Context, cfg entryConfig) (*run[V], context.Conte
 // start launches r, which the table has just registered: it calls factory
 // with ctx on its own goroutine and, if cfg limits the run's lifetime, starts
 // that timer first. It does not wait for the result.
-func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], factory Factory[V], cfg entryConfig) {
+func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], factory Factory[V], cfg callConfig) {
 	// A negative lifetime has already expired: its timer fires at once.
 	if cfg.loadLifetime != 0 {
 		r.lifetime = c.clock.NewTimer(cfg.loadLifetime)
@@ -151,7 +151,7 @@ func (c *Cache[V]) endAtLifetime(key string, r *run[V]) {
 // execute calls factory and finishes r however the factory exits. A panic
 // would otherwise crash the program from a goroutine the caller does not own,
 // and leave every waiter blocked.
-func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory Factory[V], cfg entryConfig) {
+func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory Factory[V], cfg callConfig) {
 	var (
 		v        V
 		err      error
@@ -173,7 +173,7 @@ func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], factory F
 
 // hasFallback reports whether, at time now and under cfg, r's stale value can
 // stand in for the factory's result.
-func (r *run[V]) hasFallback(now time.Time, cfg entryConfig) bool {
+func (r *run[V]) hasFallback(now time.Time, cfg callConfig) bool {
 	return cfg.staleIfError && r.hasStale && r.stale.isKept(now)
 }
 
@@ -182,7 +182,7 @@ func (r *run[V]) hasFallback(now time.Time, cfg entryConfig) bool {
 // again for the retry-after duration so a failing or slow source is not called
 // on every request. Its max age is kept and caps the retry-after window:
 // falling back never serves the value past it.
-func (r *run[V]) fallback(now time.Time, cfg entryConfig) (entry[V], bool) {
+func (r *run[V]) fallback(now time.Time, cfg callConfig) (entry[V], bool) {
 	if !r.hasFallback(now, cfg) {
 		return entry[V]{}, false
 	}
@@ -212,7 +212,7 @@ func (r *run[V]) failedEager(now time.Time) (entry[V], bool) {
 // negative for a limit that has already expired. A zero timeout or fallback
 // delay is unset. The fallback delay applies only when there is a fallback
 // to return instead, and the timeout caps it.
-func (c *Cache[V]) timeout(r *run[V], cfg entryConfig) time.Duration {
+func (c *Cache[V]) timeout(r *run[V], cfg callConfig) time.Duration {
 	d := cfg.timeout
 	canFallBack := cfg.fallbackAfter != 0 && r.hasFallback(c.clock.Now(), cfg)
 	if canFallBack && (d == 0 || cfg.fallbackAfter < d) {
@@ -224,7 +224,7 @@ func (c *Cache[V]) timeout(r *run[V], cfg entryConfig) time.Duration {
 // await returns the result of r, or gives up first if ctx ends or the
 // caller's own timeout in cfg elapses. On a timeout the caller gets the
 // stale fallback if there is one, and ErrFactoryTimeout otherwise.
-func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg entryConfig) (V, error) {
+func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callConfig) (V, error) {
 	// A nil channel never delivers, so without a timeout that case of the
 	// select can never be chosen. A negative timeout has already expired.
 	// The timer is stopped however await returns, so none is left running
@@ -274,7 +274,7 @@ func (c *Cache[V]) leave(key string, r *run[V]) {
 // for (the value on success, the stale fallback on failure), and releases
 // every caller waiting on r. cfg is that starting caller's configuration.
 // The factory's error is kept, so each caller can apply its own stale-if-error.
-func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg entryConfig) {
+func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg callConfig) {
 	var e entry[V]
 	store := err == nil
 	if store {

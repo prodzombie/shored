@@ -28,10 +28,10 @@ func WithDefaultLoadLifetime(d time.Duration) Option {
 	return func(cfg *config) { cfg.defaultLoadLifetime = d }
 }
 
-// EntryOption configures a single call that stores a value.
-type EntryOption func(*entryConfig)
+// CallOption configures a single call to Set or GetOrSet.
+type CallOption func(*callConfig)
 
-type entryConfig struct {
+type callConfig struct {
 	ttl                 time.Duration
 	staleIfError        bool
 	staleMaxAge         time.Duration
@@ -44,22 +44,22 @@ type entryConfig struct {
 }
 
 // WithTTL sets how long the value stays in the cache.
-func WithTTL(d time.Duration) EntryOption {
-	return func(cfg *entryConfig) { cfg.ttl = d }
+func WithTTL(d time.Duration) CallOption {
+	return func(cfg *callConfig) { cfg.ttl = d }
 }
 
 // WithFallbackAfter makes GetOrSet stop waiting for the factory after d and
 // return the stale fallback instead. It applies only when there is a
 // fallback. Zero means no fallback delay; a negative d has already expired.
-func WithFallbackAfter(d time.Duration) EntryOption {
-	return func(cfg *entryConfig) { cfg.fallbackAfter = d }
+func WithFallbackAfter(d time.Duration) CallOption {
+	return func(cfg *callConfig) { cfg.fallbackAfter = d }
 }
 
 // WithTimeout makes GetOrSet stop waiting for the factory after d and
 // return the stale fallback if there is one, or ErrFactoryTimeout.
 // Zero means no timeout; a negative d has already expired.
-func WithTimeout(d time.Duration) EntryOption {
-	return func(cfg *entryConfig) { cfg.timeout = d }
+func WithTimeout(d time.Duration) CallOption {
+	return func(cfg *callConfig) { cfg.timeout = d }
 }
 
 // WithLoadLifetime limits how long the factory run started by this call can
@@ -67,23 +67,23 @@ func WithTimeout(d time.Duration) EntryOption {
 // next caller starts a new run, and callers still waiting are released with
 // ErrFactoryTimeout, or their stale fallback. It overrides the cache's
 // default. Zero means no limit; a negative d has already expired.
-func WithLoadLifetime(d time.Duration) EntryOption {
-	return func(cfg *entryConfig) { cfg.loadLifetime = d }
+func WithLoadLifetime(d time.Duration) CallOption {
+	return func(cfg *callConfig) { cfg.loadLifetime = d }
 }
 
 // WithCancelWhenAbandoned cancels the factory's context once no caller is
 // waiting for the run started by this call, instead of letting the factory
 // finish in the background and cache its result.
-func WithCancelWhenAbandoned() EntryOption {
-	return func(cfg *entryConfig) { cfg.cancelWhenAbandoned = true }
+func WithCancelWhenAbandoned() CallOption {
+	return func(cfg *callConfig) { cfg.cancelWhenAbandoned = true }
 }
 
 // WithRefreshAfter makes the stored value due for refresh once threshold, a
 // fraction of its TTL, has elapsed. A GetOrSet hit on a due value
 // returns it at once and refreshes it in the background with its own factory.
 // A threshold outside (0, 1) means no eager refresh.
-func WithRefreshAfter(threshold float64) EntryOption {
-	return func(cfg *entryConfig) { cfg.refreshAfter = threshold }
+func WithRefreshAfter(threshold float64) CallOption {
+	return func(cfg *callConfig) { cfg.refreshAfter = threshold }
 }
 
 // WithStaleIfError lets GetOrSet fall back to an expired value when the factory fails.
@@ -92,8 +92,8 @@ func WithRefreshAfter(threshold float64) EntryOption {
 // maxAge is how long after being stored a value can still serve as a
 // fallback. retryAfter is how long a fallback value is then returned
 // without calling the factory again.
-func WithStaleIfError(maxAge, retryAfter time.Duration) EntryOption {
-	return func(cfg *entryConfig) {
+func WithStaleIfError(maxAge, retryAfter time.Duration) CallOption {
+	return func(cfg *callConfig) {
 		cfg.staleIfError = true
 		cfg.staleMaxAge = maxAge
 		cfg.staleRetryAfter = retryAfter
@@ -101,8 +101,8 @@ func WithStaleIfError(maxAge, retryAfter time.Duration) EntryOption {
 }
 
 // resolve applies opts on top of the cache's defaults.
-func (c *Cache[V]) resolve(opts []EntryOption) entryConfig {
-	cfg := entryConfig{ttl: c.defaultTTL, loadLifetime: c.defaultLoadLifetime}
+func (c *Cache[V]) resolve(opts []CallOption) callConfig {
+	cfg := callConfig{ttl: c.defaultTTL, loadLifetime: c.defaultLoadLifetime}
 	for _, opt := range opts {
 		opt(&cfg)
 	}

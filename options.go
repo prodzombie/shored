@@ -52,7 +52,8 @@ func WithTTL(d time.Duration) CallOption {
 
 // WithTTLJitter shortens the TTL by a random part of fraction of it, so that
 // values stored together do not all expire together. The TTL is never
-// lengthened: a value is never fresh past it.
+// lengthened: a value is never fresh past it. A fraction outside (0, 1) means
+// no jitter.
 func WithTTLJitter(fraction float64) CallOption {
 	return func(cfg *callConfig) { cfg.ttlJitter = fraction }
 }

@@ -2,6 +2,7 @@ package shored_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -176,6 +177,32 @@ func TestTTLJitterShortensTTLByFractionOfDraw(t *testing.T) {
 	clock.Advance(time.Nanosecond)
 	if v, ok, _ := c.Get(ctx, "answer"); ok {
 		t.Fatalf("Get after %v: got hit with value %d, want miss", jittered, v)
+	}
+}
+
+func TestTTLJitterOutsideZeroToOneIsIgnored(t *testing.T) {
+	for _, fraction := range []float64{-0.5, 1, 1.5} {
+		t.Run(fmt.Sprint(fraction), func(t *testing.T) {
+			ctx := context.Background()
+			clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+			c := shored.New[int](shored.WithClock(clock))
+			shored.SetRand(c, func() float64 { return 0.5 })
+
+			ttl := 10 * time.Minute
+			if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), shored.WithTTLJitter(fraction)); err != nil {
+				t.Fatalf("Set: unexpected error: %v", err)
+			}
+
+			clock.Advance(ttl)
+			if _, ok, _ := c.Get(ctx, "answer"); !ok {
+				t.Fatalf("Get at exactly %v: got miss, want hit", ttl)
+			}
+
+			clock.Advance(time.Nanosecond)
+			if v, ok, _ := c.Get(ctx, "answer"); ok {
+				t.Fatalf("Get after %v: got hit with value %d, want miss", ttl, v)
+			}
+		})
 	}
 }
 

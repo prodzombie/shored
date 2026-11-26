@@ -21,9 +21,13 @@ type entry[V any] struct {
 // newEntry builds the entry for value under cfg, starting now.
 func (c *Cache[V]) newEntry(value V, cfg callConfig) entry[V] {
 	now := c.clock.Now()
+	ttl := cfg.ttl
+	if cfg.ttlJitter > 0 && cfg.ttlJitter < 1 {
+		ttl -= time.Duration(float64(ttl) * cfg.ttlJitter * c.rand())
+	}
 	e := entry[V]{
 		value:     value,
-		expiresAt: now.Add(cfg.ttl - time.Duration(float64(cfg.ttl)*cfg.ttlJitter*c.rand())),
+		expiresAt: now.Add(ttl),
 	}
 	if cfg.staleIfError {
 		e.keepUntil = now.Add(cfg.staleMaxAge)

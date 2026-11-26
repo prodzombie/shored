@@ -31,3 +31,4 @@
 - [ ] Clean up the entries expired and not used anymore
 - [ ] Distributed second level (L2)
 - [ ] Probabilistic early refresh
+- [ ] Cache-wide default TTL jitter

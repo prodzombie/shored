@@ -178,3 +178,25 @@ func TestTTLJitterShortensTTLByFractionOfDraw(t *testing.T) {
 		t.Fatalf("Get after %v: got hit with value %d, want miss", jittered, v)
 	}
 }
+
+func TestTTLJitterKeepsFullTTLWhenDrawIsZero(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	shored.SetRand(c, func() float64 { return 0 })
+
+	ttl := 10 * time.Minute
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), shored.WithTTLJitter(0.2)); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+
+	clock.Advance(ttl)
+	if _, ok, _ := c.Get(ctx, "answer"); !ok {
+		t.Fatalf("Get at exactly %v: got miss, want hit", ttl)
+	}
+
+	clock.Advance(time.Nanosecond)
+	if v, ok, _ := c.Get(ctx, "answer"); ok {
+		t.Fatalf("Get after %v: got hit with value %d, want miss", ttl, v)
+	}
+}

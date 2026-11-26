@@ -25,7 +25,7 @@
   - `WithEagerRefresh` -> `WithRefreshAfter`
   - `WithRunLifetime` -> `WithLoadLifetime`
   - `WithDefaultRunLifetime` -> `WithDefaultLoadLifetime`
-- [ ] TTL jitter
+- [x] TTL jitter
 - [ ] Event hooks, and `Close` that waits for background work
 - [ ] Bounded capacity with eviction, and benchmarks
 - [ ] Clean up the entries expired and not used anymore

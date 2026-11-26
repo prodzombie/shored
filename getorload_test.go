@@ -1252,6 +1252,32 @@ func TestHitPastEagerThresholdReturnsCachedValueAndRefreshesInBackground(t *test
 	}
 }
 
+func TestEagerThresholdIsAFractionOfTheJitteredTTL(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	shored.SetRand(c, func() float64 { return 0.5 })
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	// The TTL is jittered down to 9 minutes, so the value is due after 80% of
+	// that, 7m12s, rather than after 80% of the 10 minutes asked for.
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithTTLJitter(0.2), shored.WithRefreshAfter(0.8)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(7*time.Minute + 12*time.Second + time.Nanosecond)
+
+	loader := func(context.Context) (int, error) { return 2, nil }
+	if _, err := c.GetOrLoad(ctx, "answer", loader, opts...); err != nil {
+		t.Fatalf("GetOrLoad: unexpected error: %v", err)
+	}
+
+	receive(t, finished, "the refresh to finish")
+	if v, ok, _ := c.Get(ctx, "answer"); !ok || v != 2 {
+		t.Fatalf("Get after the refresh: got (%d, %t), want (2, true)", v, ok)
+	}
+}
+
 func TestHitAtEagerThresholdDoesNotRefresh(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))

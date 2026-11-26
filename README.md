@@ -26,8 +26,10 @@
   - `WithRunLifetime` -> `WithLoadLifetime`
   - `WithDefaultRunLifetime` -> `WithDefaultLoadLifetime`
 - [x] TTL jitter
-- [ ] Event hooks, and `Close` that waits for background work
-- [ ] Bounded capacity with eviction, and benchmarks
+- [ ] Event hooks
+- [ ] `Close` that waits for background work
+- [ ] Bounded capacity with eviction
+- [ ] Benchmarks
 - [ ] Clean up the entries expired and not used anymore
 - [ ] Distributed second level (L2)
 - [ ] Probabilistic early refresh

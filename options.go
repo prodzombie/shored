@@ -42,11 +42,19 @@ type callConfig struct {
 	loadLifetime        time.Duration
 	cancelWhenAbandoned bool
 	refreshAfter        float64
+	ttlJitter           float64
 }
 
 // WithTTL sets how long the value stays in the cache.
 func WithTTL(d time.Duration) CallOption {
 	return func(cfg *callConfig) { cfg.ttl = d }
+}
+
+// WithTTLJitter shortens the TTL by a random part of fraction of it, so that
+// values stored together do not all expire together. The TTL is never
+// lengthened: a value is never fresh past it.
+func WithTTLJitter(fraction float64) CallOption {
+	return func(cfg *callConfig) { cfg.ttlJitter = fraction }
 }
 
 // WithFallbackAfter makes GetOrLoad stop waiting for the loader after d and

@@ -23,7 +23,7 @@ func (c *Cache[V]) newEntry(value V, cfg callConfig) entry[V] {
 	now := c.clock.Now()
 	e := entry[V]{
 		value:     value,
-		expiresAt: now.Add(cfg.ttl),
+		expiresAt: now.Add(cfg.ttl - time.Duration(float64(cfg.ttl)*cfg.ttlJitter*c.rand())),
 	}
 	if cfg.staleIfError {
 		e.keepUntil = now.Add(cfg.staleMaxAge)

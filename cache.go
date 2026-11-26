@@ -3,6 +3,7 @@ package shored
 
 import (
 	"context"
+	"math/rand/v2"
 	"time"
 )
 
@@ -20,6 +21,9 @@ type Cache[V any] struct {
 	defaultTTL          time.Duration
 	defaultLoadLifetime time.Duration
 	table               *table[V]
+
+	// rand returns a random number in [0, 1). Tests replace it.
+	rand func() float64
 
 	// onJoin, if set, is called when a GetOrLoad call attaches to a loader
 	// run that is already in progress. Only tests set it.
@@ -41,6 +45,7 @@ func New[V any](opts ...Option) *Cache[V] {
 		defaultTTL:          cfg.defaultTTL,
 		defaultLoadLifetime: cfg.defaultLoadLifetime,
 		table:               newTable[V](),
+		rand:                rand.Float64,
 	}
 }
 

@@ -155,3 +155,26 @@ func TestDefaultTTLGivenToNewReplacesBuiltInDefault(t *testing.T) {
 		t.Fatalf("Get after %v: got hit with value %d, want miss", ttl, v)
 	}
 }
+
+func TestTTLJitterShortensTTLByFractionOfDraw(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	shored.SetRand(c, func() float64 { return 0.5 })
+
+	// A draw of 0.5 with a fraction of 0.2 removes 10% of the TTL.
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(10*time.Minute), shored.WithTTLJitter(0.2)); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	jittered := 9 * time.Minute
+
+	clock.Advance(jittered)
+	if _, ok, _ := c.Get(ctx, "answer"); !ok {
+		t.Fatalf("Get at exactly %v: got miss, want hit", jittered)
+	}
+
+	clock.Advance(time.Nanosecond)
+	if v, ok, _ := c.Get(ctx, "answer"); ok {
+		t.Fatalf("Get after %v: got hit with value %d, want miss", jittered, v)
+	}
+}

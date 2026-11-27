@@ -141,16 +141,15 @@ func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], loader Load
 
 // endAtLifetime ends r if its lifetime fires before r finishes: it cancels
 // the loader's context, unregisters r so the next caller starts a new run,
-// then releases the callers waiting on it with ErrLoadTimeout. An eager
-// refresh ended this way has failed, so it first stores what finish would
-// store for that failure: whichever of the two gets there first, the
-// outcome is the same.
+// then releases the callers waiting on it with ErrLoadTimeout. A run ended
+// this way has failed, so it first stores what finish would store for that
+// failure: whichever of the two gets there first, the outcome is the same.
 func (c *Cache[V]) endAtLifetime(key string, r *run[V]) {
 	select {
 	case <-r.done:
 	case <-r.lifetime.C():
 		r.cancel()
-		if e, ok := r.failedEager(c.clock.Now()); ok {
+		if e, ok := r.failureEntry(c.clock.Now()); ok {
 			c.table.storeWhileRunning(key, r, e)
 		}
 		c.table.abandon(key, r)

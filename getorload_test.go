@@ -1031,6 +1031,37 @@ func TestLoadLifetimeEndReturnsStaleFallback(t *testing.T) {
 	}
 }
 
+func TestLoadLifetimeEndStoresStaleFallbackForRetryAfter(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := shored.New[int](shored.WithClock(clock))
+	ttl := time.Minute
+	lifetime := time.Minute
+	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
+	g := newGate()
+	defer close(g.release)
+
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), staleIfError); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(ttl + time.Nanosecond)
+
+	caller := getOrLoadAsync(ctx, c, "answer", g.loader(7, nil), staleIfError, shored.WithLoadLifetime(lifetime))
+	waitForTimers(t, clock, 1)
+	clock.Advance(lifetime)
+	receive(t, caller, "GetOrLoad to return when the run's lifetime ends")
+
+	calls := 0
+	v, err := c.GetOrLoad(ctx, "answer", func(context.Context) (int, error) {
+		calls++
+		return 7, nil
+	}, staleIfError)
+
+	if err != nil || v != 42 || calls != 0 {
+		t.Fatalf("GetOrLoad within retry-after of a run's lifetime end: got (%d, %v) after %d loader calls, want stale (42, nil) after 0", v, err, calls)
+	}
+}
+
 func TestLoadLifetimeDefaultsToOneMinute(t *testing.T) {
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	c := shored.New[int](shored.WithClock(clock))

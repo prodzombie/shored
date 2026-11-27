@@ -17,27 +17,11 @@ const defaultLoadLifetime = time.Minute
 // Cache stores values of type V under string keys.
 // It is safe for concurrent use by multiple goroutines.
 type Cache[V any] struct {
-	clock               Clock
-	defaultTTL          time.Duration
-	defaultLoadLifetime time.Duration
-	table               *table[V]
-	events              Events
-	syncEvents          bool
+	// config is embedded, so its fields read as the cache's own: c.clock,
+	// c.events. It is not changed after New returns.
+	config
 
-	// rand returns a random number in [0, 1). Tests replace it.
-	rand func() float64
-
-	// onJoin, if set, is called when a GetOrLoad call attaches to a loader
-	// run that is already in progress. Only tests set it.
-	onJoin func()
-
-	// onFinish, if set, is called when a loader run has finished, after its
-	// result was stored or discarded. Only tests set it.
-	onFinish func()
-
-	// onEventDone, if set, is called after an event handler call has
-	// returned. Only tests set it.
-	onEventDone func()
+	table *table[V]
 }
 
 // New returns an empty cache.
@@ -46,18 +30,7 @@ func New[V any](opts ...Option) *Cache[V] {
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	return &Cache[V]{
-		clock:               cfg.clock,
-		defaultTTL:          cfg.defaultTTL,
-		defaultLoadLifetime: cfg.defaultLoadLifetime,
-		table:               newTable[V](),
-		events:              cfg.events,
-		syncEvents:          cfg.syncEvents,
-		rand:                cfg.rand,
-		onJoin:              cfg.onJoin,
-		onFinish:            cfg.onFinish,
-		onEventDone:         cfg.onEventDone,
-	}
+	return &Cache[V]{config: cfg, table: newTable[V]()}
 }
 
 // Set stores value under key, replacing any previous value.

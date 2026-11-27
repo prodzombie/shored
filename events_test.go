@@ -328,3 +328,21 @@ func TestGetOrLoadReportsLoadSuccess(t *testing.T) {
 		t.Fatalf("LoadSuccess: got key %q, want %q", key, "answer")
 	}
 }
+
+func TestGetOrLoadReportsStoredValueAsSet(t *testing.T) {
+	ctx := context.Background()
+	sets := make(chan string, 1)
+	c := shored.New[int](shored.WithEvents(shored.Events{
+		Set: func(ctx context.Context, key string) { sets <- key },
+	}))
+
+	if _, err := c.GetOrLoad(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 7, nil
+	}); err != nil {
+		t.Fatalf("GetOrLoad: unexpected error: %v", err)
+	}
+
+	if key := receive(t, sets, "the Set event"); key != "answer" {
+		t.Fatalf("Set event: got key %q, want %q", key, "answer")
+	}
+}

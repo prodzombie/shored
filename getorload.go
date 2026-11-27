@@ -301,6 +301,7 @@ func (c *Cache[V]) finish(ctx context.Context, key string, r *run[V], v V, err e
 	r.release(v, err)
 	if err == nil {
 		c.notify(c.events.LoadSuccess, ctx, key)
+		c.notify(c.events.Set, ctx, key)
 	}
 	if c.onFinish != nil {
 		c.onFinish()

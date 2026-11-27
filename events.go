@@ -14,7 +14,8 @@ type Events struct {
 	// one, including when GetOrLoad joins a load already in progress.
 	Miss func(ctx context.Context, key string)
 
-	// Set is called for every call to Set.
+	// Set is called for every call to Set, and when GetOrLoad stores the value
+	// its loader returned.
 	Set func(ctx context.Context, key string)
 
 	// Delete is called for every call to Delete, even when key has no value.

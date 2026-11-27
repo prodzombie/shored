@@ -77,37 +77,49 @@ func WithSyncEvents() Option {
 	return func(cfg *config) { cfg.syncEvents = true }
 }
 
+// emitter calls the event handlers. It knows how a handler is run (on which
+// goroutine, with which context, shielded from its panics) and nothing about
+// the cache: which event to report, and when, is decided by its caller.
+type emitter struct {
+	events     Events
+	syncEvents bool
+
+	// onEventDone, if set, is called after an event handler call has
+	// returned. Only tests set it.
+	onEventDone func()
+}
+
 // notify reports an event about key to handler, if set.
-func (c *Cache[V]) notify(handler func(context.Context, string), ctx context.Context, key string) {
+func (em *emitter) notify(handler func(context.Context, string), ctx context.Context, key string) {
 	if handler == nil {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	c.dispatch(func() { handler(ctx, key) })
+	em.dispatch(func() { handler(ctx, key) })
 }
 
 // notifyError reports an event about key and err to handler, if set.
-func (c *Cache[V]) notifyError(handler func(context.Context, string, error), ctx context.Context, key string, err error) {
+func (em *emitter) notifyError(handler func(context.Context, string, error), ctx context.Context, key string, err error) {
 	if handler == nil {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	c.dispatch(func() { handler(ctx, key, err) })
+	em.dispatch(func() { handler(ctx, key, err) })
 }
 
 // dispatch runs call, a handler bound to its arguments, on its own goroutine,
 // or on the caller's under WithSyncEvents. The handler can run after the
 // caller has returned, which is why it gets the caller's values but not its
 // cancellation.
-func (c *Cache[V]) dispatch(call func()) {
-	if c.syncEvents {
+func (em *emitter) dispatch(call func()) {
+	if em.syncEvents {
 		callSafely(call)
 		return
 	}
 	go func() {
 		callSafely(call)
-		if c.onEventDone != nil {
-			c.onEventDone()
+		if em.onEventDone != nil {
+			em.onEventDone()
 		}
 	}()
 }

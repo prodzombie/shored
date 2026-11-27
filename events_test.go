@@ -166,3 +166,24 @@ func TestPanickingSyncEventHandlerDoesNotBreakGet(t *testing.T) {
 		t.Fatalf("Get: got (%d, %t, %v), want (42, true, <nil>)", v, ok, err)
 	}
 }
+
+func TestSyncEventHandlerCanWriteToTheCache(t *testing.T) {
+	ctx := context.Background()
+	var c *shored.Cache[int]
+	// The handler writes, not reads: a read could share a read lock still
+	// held by Get, so only a write shows an event fired under the lock.
+	c = shored.New[int](shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		Hit: func(ctx context.Context, key string) { c.Set(ctx, "other", 1) },
+	}))
+
+	if err := c.Set(ctx, "answer", 42); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	returned := make(chan struct{})
+	go func() {
+		c.Get(ctx, "answer")
+		close(returned)
+	}()
+
+	receive(t, returned, "Get to return after its Hit handler wrote to the cache")
+}

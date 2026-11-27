@@ -346,3 +346,36 @@ func TestGetOrLoadReportsStoredValueAsSet(t *testing.T) {
 		t.Fatalf("Set event: got key %q, want %q", key, "answer")
 	}
 }
+
+func TestGetOrLoadReportsNoSetForDiscardedValue(t *testing.T) {
+	ctx := context.Background()
+	sets := make(chan string, 1)
+	successes := make(chan string, 1)
+	// Sync events are reported before OnFinish, so once the run has finished
+	// a missing event will never come.
+	c := shored.New[int](shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		Set:         func(ctx context.Context, key string) { sets <- key },
+		LoadSuccess: func(ctx context.Context, key string) { successes <- key },
+	}))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	g := newGate()
+
+	caller := getOrLoadAsync(ctx, c, "answer", g.loader(7, nil))
+	receive(t, g.started, "the loader to start")
+	if err := c.Delete(ctx, "answer"); err != nil {
+		t.Fatalf("Delete: unexpected error: %v", err)
+	}
+	close(g.release)
+	receive(t, caller, "the caller's result")
+	receive(t, finished, "the run to finish")
+
+	if key := receive(t, successes, "the LoadSuccess event"); key != "answer" {
+		t.Fatalf("LoadSuccess: got key %q, want %q", key, "answer")
+	}
+	select {
+	case key := <-sets:
+		t.Fatalf("got Set event for %q, whose loaded value was discarded", key)
+	default:
+	}
+}

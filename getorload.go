@@ -294,14 +294,17 @@ func (c *Cache[V]) finish(ctx context.Context, key string, r *run[V], v V, err e
 			e, store = fb, true
 		}
 	}
-	c.table.complete(key, r, e, store)
+	stored := c.table.complete(key, r, e, store)
 	if r.lifetime != nil {
 		r.lifetime.Stop()
 	}
 	r.release(v, err)
 	if err == nil {
 		c.notify(c.events.LoadSuccess, ctx, key)
-		c.notify(c.events.Set, ctx, key)
+		// A newer write discards the loaded value: it was not set.
+		if stored {
+			c.notify(c.events.Set, ctx, key)
+		}
 	}
 	if c.onFinish != nil {
 		c.onFinish()

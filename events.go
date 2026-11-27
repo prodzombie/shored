@@ -22,6 +22,13 @@ func WithEvents(events Events) Option {
 	return func(cfg *config) { cfg.events = events }
 }
 
+// WithSyncEvents makes event handlers run on the goroutine of the call that
+// caused the event, before that call returns, so events of one call arrive in
+// order. A slow handler then slows down that call.
+func WithSyncEvents() Option {
+	return func(cfg *config) { cfg.syncEvents = true }
+}
+
 // notify starts handler, if set, without waiting for it. The handler can run
 // after the caller has returned, so it gets the caller's values but not its
 // cancellation.
@@ -29,8 +36,13 @@ func (c *Cache[V]) notify(handler func(context.Context, string), ctx context.Con
 	if handler == nil {
 		return
 	}
+	ctx = context.WithoutCancel(ctx)
+	if c.syncEvents {
+		handler(ctx, key)
+		return
+	}
 	go func() {
-		callSafely(handler, context.WithoutCancel(ctx), key)
+		callSafely(handler, ctx, key)
 		if c.onEventDone != nil {
 			c.onEventDone()
 		}

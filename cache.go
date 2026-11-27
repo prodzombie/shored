@@ -22,6 +22,7 @@ type Cache[V any] struct {
 	defaultLoadLifetime time.Duration
 	table               *table[V]
 	events              Events
+	syncEvents          bool
 
 	// rand returns a random number in [0, 1). Tests replace it.
 	rand func() float64
@@ -51,6 +52,7 @@ func New[V any](opts ...Option) *Cache[V] {
 		defaultLoadLifetime: cfg.defaultLoadLifetime,
 		table:               newTable[V](),
 		events:              cfg.events,
+		syncEvents:          cfg.syncEvents,
 		rand:                rand.Float64,
 	}
 }

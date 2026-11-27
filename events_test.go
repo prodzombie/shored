@@ -118,3 +118,35 @@ func TestPanickingEventHandlerDoesNotCrash(t *testing.T) {
 
 	receive(t, done, "the panicking Hit handler to be dealt with")
 }
+
+func TestSyncEventsMakeGetWaitForItsHandler(t *testing.T) {
+	ctx := context.Background()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	c := shored.New[int](shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		Hit: func(ctx context.Context, key string) {
+			close(started)
+			<-release
+		},
+	}))
+
+	if err := c.Set(ctx, "answer", 42); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	returned := make(chan struct{})
+	go func() {
+		c.Get(ctx, "answer")
+		close(returned)
+	}()
+
+	receive(t, started, "the Hit handler to start")
+	// Get cannot return early when sync, so waiting never fails correct code;
+	// an async Get returns within microseconds, well inside the wait.
+	select {
+	case <-returned:
+		t.Fatal("Get returned while its Hit handler was still running")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	receive(t, returned, "Get to return once its Hit handler finished")
+}

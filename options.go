@@ -10,6 +10,7 @@ type config struct {
 	defaultTTL          time.Duration
 	defaultLoadLifetime time.Duration
 	events              Events
+	syncEvents          bool
 }
 
 // WithClock makes the cache read the time from clock instead of the system clock.

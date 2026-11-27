@@ -3,6 +3,7 @@ package shored_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -350,16 +351,7 @@ func TestGetOrLoadReportsStoredValueAsSet(t *testing.T) {
 
 func TestGetOrLoadReportsNoSetForDiscardedValue(t *testing.T) {
 	ctx := context.Background()
-	sets := make(chan string, 1)
-	successes := make(chan string, 1)
-	// Sync events are reported before OnFinish, so once the run has finished
-	// a missing event will never come.
-	c := shored.New[int](shored.WithSyncEvents(), shored.WithEvents(shored.Events{
-		Set:         func(ctx context.Context, key string) { sets <- key },
-		LoadSuccess: func(ctx context.Context, key string) { successes <- key },
-	}))
-	finished := make(chan struct{}, 1)
-	shored.OnFinish(c, func() { finished <- struct{}{} })
+	c, log, finished := newLoggedCache()
 	g := newGate()
 
 	caller := getOrLoadAsync(ctx, c, "answer", g.loader(7, nil))
@@ -371,29 +363,15 @@ func TestGetOrLoadReportsNoSetForDiscardedValue(t *testing.T) {
 	receive(t, caller, "the caller's result")
 	receive(t, finished, "the run to finish")
 
-	if key := receive(t, successes, "the LoadSuccess event"); key != "answer" {
-		t.Fatalf("LoadSuccess: got key %q, want %q", key, "answer")
-	}
-	select {
-	case key := <-sets:
-		t.Fatalf("got Set event for %q, whose loaded value was discarded", key)
-	default:
+	if got, want := log.only("LoadSuccess", "Set"), []string{"LoadSuccess answer"}; !slices.Equal(got, want) {
+		t.Fatalf("events of a load whose value was discarded: got %q, want %q", got, want)
 	}
 }
 
 func TestGetOrLoadReportsBackgroundLoadSuccessAfterCallersLeft(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	successes := make(chan string, 1)
-	backgroundSuccesses := make(chan string, 1)
-	// Sync events are reported before OnFinish, so once the run has finished
-	// a missing event will never come.
-	c := shored.New[int](shored.WithClock(clock), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
-		LoadSuccess:           func(ctx context.Context, key string) { successes <- key },
-		BackgroundLoadSuccess: func(ctx context.Context, key string) { backgroundSuccesses <- key },
-	}))
-	finished := make(chan struct{}, 1)
-	shored.OnFinish(c, func() { finished <- struct{}{} })
+	c, log, finished := newLoggedCache(shored.WithClock(clock))
 	timeout := 100 * time.Millisecond
 	g := newGate()
 
@@ -404,29 +382,16 @@ func TestGetOrLoadReportsBackgroundLoadSuccessAfterCallersLeft(t *testing.T) {
 	close(g.release)
 	receive(t, finished, "the run to finish")
 
-	if key := receive(t, backgroundSuccesses, "the BackgroundLoadSuccess event"); key != "answer" {
-		t.Fatalf("BackgroundLoadSuccess: got key %q, want %q", key, "answer")
-	}
-	select {
-	case key := <-successes:
-		t.Fatalf("got LoadSuccess event for %q, whose load nobody was waiting for", key)
-	default:
+	got := log.only("LoadSuccess", "BackgroundLoadSuccess")
+	if want := []string{"BackgroundLoadSuccess answer"}; !slices.Equal(got, want) {
+		t.Fatalf("success events of a load nobody was waiting for: got %q, want %q", got, want)
 	}
 }
 
 func TestGetOrLoadReportsEagerRefreshAsBackgroundLoadSuccess(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	successes := make(chan string, 1)
-	backgroundSuccesses := make(chan string, 1)
-	// Sync events are reported before OnFinish, so once the run has finished
-	// a missing event will never come.
-	c := shored.New[int](shored.WithClock(clock), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
-		LoadSuccess:           func(ctx context.Context, key string) { successes <- key },
-		BackgroundLoadSuccess: func(ctx context.Context, key string) { backgroundSuccesses <- key },
-	}))
-	finished := make(chan struct{}, 1)
-	shored.OnFinish(c, func() { finished <- struct{}{} })
+	c, log, finished := newLoggedCache(shored.WithClock(clock))
 	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
@@ -440,13 +405,9 @@ func TestGetOrLoadReportsEagerRefreshAsBackgroundLoadSuccess(t *testing.T) {
 	close(g.release)
 	receive(t, finished, "the refresh to finish")
 
-	if key := receive(t, backgroundSuccesses, "the BackgroundLoadSuccess event"); key != "answer" {
-		t.Fatalf("BackgroundLoadSuccess: got key %q, want %q", key, "answer")
-	}
-	select {
-	case key := <-successes:
-		t.Fatalf("got LoadSuccess event for %q, an eager refresh nobody waited for", key)
-	default:
+	got := log.only("LoadSuccess", "BackgroundLoadSuccess")
+	if want := []string{"BackgroundLoadSuccess answer"}; !slices.Equal(got, want) {
+		t.Fatalf("success events of an eager refresh: got %q, want %q", got, want)
 	}
 }
 

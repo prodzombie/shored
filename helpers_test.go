@@ -3,6 +3,8 @@ package shored_test
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -66,6 +68,69 @@ var errDatabaseDown = errors.New("database down")
 
 func failingLoader(ctx context.Context) (int, error) {
 	return 0, errDatabaseDown
+}
+
+// eventLog records every event a cache reports, as log lines in the order they
+// were reported. It is safe for concurrent use: sync handlers run both on the
+// caller's goroutine and on the loader's.
+type eventLog struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+// events returns handlers that record every event in l, as "Kind key", or
+// "Kind key: err" for events that carry an error.
+func (l *eventLog) events() shored.Events {
+	record := func(kind string) func(context.Context, string) {
+		return func(ctx context.Context, key string) { l.add(kind + " " + key) }
+	}
+	recordError := func(kind string) func(context.Context, string, error) {
+		return func(ctx context.Context, key string, err error) { l.add(kind + " " + key + ": " + err.Error()) }
+	}
+	return shored.Events{
+		Hit:                   record("Hit"),
+		Miss:                  record("Miss"),
+		Set:                   record("Set"),
+		Delete:                record("Delete"),
+		Expire:                record("Expire"),
+		LoadSuccess:           record("LoadSuccess"),
+		BackgroundLoadSuccess: record("BackgroundLoadSuccess"),
+		LoadError:             recordError("LoadError"),
+	}
+}
+
+func (l *eventLog) add(line string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, line)
+}
+
+// only returns the lines of the given kinds, in the order they were recorded.
+// Events reported from different goroutines may arrive in either order, so a
+// test compares only the kinds whose order it controls.
+func (l *eventLog) only(kinds ...string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var lines []string
+	for _, line := range l.lines {
+		kind, _, _ := strings.Cut(line, " ")
+		if slices.Contains(kinds, kind) {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// newLoggedCache returns a cache that reports every event to a new log on the
+// goroutine that causes it, and a channel that receives when a load finishes.
+// Sync events are reported before the load finishes, so by then the log holds
+// every event the load caused: a missing one will never come.
+func newLoggedCache(opts ...shored.Option) (*shored.Cache[int], *eventLog, <-chan struct{}) {
+	log := &eventLog{}
+	c := shored.New[int](append(opts, shored.WithSyncEvents(), shored.WithEvents(log.events()))...)
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	return c, log, finished
 }
 
 // waitForTimers waits until n timers are pending on clock, failing the test

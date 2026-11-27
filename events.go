@@ -22,6 +22,11 @@ type Events struct {
 
 	// Expire is called for every call to Expire, even when key has no value.
 	Expire func(ctx context.Context, key string)
+
+	// LoadSuccess is called when a loader started by GetOrLoad returns a
+	// value. It receives the values of the context of the call that started
+	// the loader.
+	LoadSuccess func(ctx context.Context, key string)
 }
 
 // WithEvents makes the cache report what happens to its keys to events.

@@ -310,3 +310,21 @@ func TestGetOrLoadReportsHitThatStartsEagerRefresh(t *testing.T) {
 	close(g.release)
 	receive(t, finished, "the refresh to finish")
 }
+
+func TestGetOrLoadReportsLoadSuccess(t *testing.T) {
+	ctx := context.Background()
+	successes := make(chan string, 1)
+	c := shored.New[int](shored.WithEvents(shored.Events{
+		LoadSuccess: func(ctx context.Context, key string) { successes <- key },
+	}))
+
+	if _, err := c.GetOrLoad(ctx, "answer", func(ctx context.Context) (int, error) {
+		return 7, nil
+	}); err != nil {
+		t.Fatalf("GetOrLoad: unexpected error: %v", err)
+	}
+
+	if key := receive(t, successes, "the LoadSuccess event"); key != "answer" {
+		t.Fatalf("LoadSuccess: got key %q, want %q", key, "answer")
+	}
+}

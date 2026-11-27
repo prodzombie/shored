@@ -169,7 +169,7 @@ func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], loader Lo
 			// The loader called runtime.Goexit, for example through t.FailNow.
 			err = errors.New("shored: loader exited without returning")
 		}
-		c.finish(key, r, v, err, cfg)
+		c.finish(ctx, key, r, v, err, cfg)
 	}()
 	v, err = loader(ctx)
 	returned = true
@@ -278,7 +278,9 @@ func (c *Cache[V]) leave(key string, r *run[V]) {
 // for (the value on success, the stale fallback on failure), and releases
 // every caller waiting on r. cfg is that starting caller's configuration.
 // The loader's error is kept, so each caller can apply its own stale-if-error.
-func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg callConfig) {
+// Events are reported with ctx, the loader's context, once the callers are
+// released, so a sync handler does not delay them.
+func (c *Cache[V]) finish(ctx context.Context, key string, r *run[V], v V, err error, cfg callConfig) {
 	var e entry[V]
 	store := err == nil
 	if store {
@@ -297,6 +299,9 @@ func (c *Cache[V]) finish(key string, r *run[V], v V, err error, cfg callConfig)
 		r.lifetime.Stop()
 	}
 	r.release(v, err)
+	if err == nil {
+		c.notify(c.events.LoadSuccess, ctx, key)
+	}
 	if c.onFinish != nil {
 		c.onFinish()
 	}

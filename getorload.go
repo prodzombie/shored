@@ -66,8 +66,9 @@ type run[V any] struct {
 
 	// cfg is the configuration of the caller that started r: the run belongs
 	// to that caller, so cfg decides what r stores, how long it can last and
-	// whether the last caller to stop waiting cancels it. It is not changed
-	// once r is registered, so it is read without the table's lock.
+	// whether the last caller to stop waiting cancels it. Like stale and
+	// eager, it is not changed once r is registered, so it is read without
+	// the table's lock.
 	cfg callConfig
 
 	// eager is set, before r is registered, when a hit started r to refresh
@@ -121,6 +122,23 @@ func newRun[V any](ctx context.Context, cfg callConfig) (*run[V], context.Contex
 	loaderCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r := &run[V]{result: result[V]{done: make(chan struct{})}, cancel: cancel, cfg: cfg}
 	return r, loaderCtx
+}
+
+// asLoadOver sets r up, before it is registered, as the load a miss starts.
+// e is the expired entry found for the key, if found is true: r can fall
+// back on it.
+func (r *run[V]) asLoadOver(e entry[V], found bool) {
+	r.stale, r.hasStale = e, found
+}
+
+// asRefreshOf sets r up, before it is registered, as the eager refresh a hit
+// starts for e, a value that is still fresh.
+func (r *run[V]) asRefreshOf(e entry[V]) {
+	r.stale, r.hasStale = e, true
+	r.eager = true
+	// Nobody waits for an eager refresh, so it always completes in the
+	// background, even if callers that join it later leave.
+	r.cfg.cancelWhenAbandoned = false
 }
 
 // start launches r, which the table has just registered: it calls loader

@@ -433,3 +433,23 @@ func TestGetOrLoadReportsLoadErrorWithItsError(t *testing.T) {
 		t.Fatalf("LoadError: got (%q, %v), want (%q, %v)", got.key, got.err, "answer", errDatabaseDown)
 	}
 }
+
+func TestGetOrLoadReportsBackgroundLoadErrorAfterCallersLeft(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c, log, finished := newLoggedCache(shored.WithClock(clock))
+	timeout := 100 * time.Millisecond
+	g := newGate()
+
+	caller := getOrLoadAsync(ctx, c, "answer", g.loader(0, errDatabaseDown), shored.WithTimeout(timeout))
+	waitForTimers(t, clock, 2)
+	clock.Advance(timeout)
+	receive(t, caller, "the caller to time out")
+	close(g.release)
+	receive(t, finished, "the run to finish")
+
+	got := log.only("LoadError", "BackgroundLoadError")
+	if want := []string{"BackgroundLoadError answer: database down"}; !slices.Equal(got, want) {
+		t.Fatalf("error events of a load nobody was waiting for: got %q, want %q", got, want)
+	}
+}

@@ -96,6 +96,7 @@ func (l *eventLog) events() shored.Events {
 		LoadSuccess:           record("LoadSuccess"),
 		BackgroundLoadSuccess: record("BackgroundLoadSuccess"),
 		LoadError:             recordError("LoadError"),
+		BackgroundLoadError:   recordError("BackgroundLoadError"),
 	}
 }
 

@@ -38,6 +38,11 @@ type Events struct {
 	// it returns an error, panics or exits without returning. It receives the
 	// values of the context of the call that started the loader.
 	LoadError func(ctx context.Context, key string, err error)
+
+	// BackgroundLoadError is called instead of LoadError when no caller is
+	// waiting for the loader any more when it fails, as with an eager refresh
+	// or once every caller has timed out or left.
+	BackgroundLoadError func(ctx context.Context, key string, err error)
 }
 
 // WithEvents makes the cache report what happens to its keys to events.

@@ -310,7 +310,11 @@ func (c *Cache[V]) finish(ctx context.Context, key string, r *run[V], v V, err e
 			c.notify(c.events.Set, ctx, key)
 		}
 	} else {
-		c.notifyError(c.events.LoadError, ctx, key, err)
+		failure := c.events.LoadError
+		if background {
+			failure = c.events.BackgroundLoadError
+		}
+		c.notifyError(failure, ctx, key, err)
 	}
 	if c.onFinish != nil {
 		c.onFinish()

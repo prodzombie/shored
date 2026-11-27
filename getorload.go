@@ -83,11 +83,10 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 
 	fresh, loaderCtx := newRun[V](ctx, cfg)
 	v, hit, r, started := c.table.acquire(key, c.clock.Now(), fresh)
-	if !started {
-		fresh.cancel() // fresh was not used.
-	}
 	if started {
 		c.start(loaderCtx, key, r, loader)
+	} else {
+		fresh.cancel() // fresh was not used.
 	}
 	if hit {
 		// A hit that started a run refreshes the value eagerly: the caller

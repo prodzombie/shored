@@ -7,49 +7,6 @@ import (
 	"time"
 )
 
-// ErrLoadTimeout is returned by GetOrLoad when the loader takes longer
-// than the call's timeout (WithTimeout) or than the load's lifetime
-// (WithLoadLifetime).
-var ErrLoadTimeout = errors.New("shored: load timed out")
-
-// Loader produces the value for a key that is missing from the cache.
-type Loader[V any] func(ctx context.Context) (V, error)
-
-// GetOrLoad returns the value stored under key or, on a miss, the value produced by loader.
-//
-// Concurrent misses on the same key share a single loader call, and every
-// caller receives its result. The run belongs to the caller that started it:
-// only its loader is called, and only its options set how long the value is
-// stored, how long the run can last, whether it completes in the background,
-// and which stale fallback is stored when the loader fails. Each caller
-// applies its own timeouts and stale-if-error to what it returns.
-func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], opts ...CallOption) (V, error) {
-	cfg := c.resolve(opts)
-
-	fresh, loaderCtx := newRun[V](ctx, key, cfg)
-	v, hit, r, started := c.table.acquire(c.clock.Now(), fresh)
-	if started {
-		c.start(loaderCtx, r, loader)
-	} else {
-		fresh.cancel() // fresh was not used.
-	}
-	if hit {
-		// A hit that started a run refreshes the value eagerly: the caller
-		// returns the value it found and does not wait.
-		c.emit.hit(ctx, key)
-		if started {
-			c.emit.refresh(ctx, key)
-		}
-		return v, nil
-	}
-	// Joining a run is a miss too: there was no value for this caller.
-	c.emit.miss(ctx, key)
-	if !started && c.onJoin != nil {
-		c.onJoin()
-	}
-	return c.await(ctx, r, cfg)
-}
-
 // start launches r, which the table has just registered: it calls loader
 // with ctx on its own goroutine and, if r's lifetime is limited, starts that
 // timer first. It does not wait for the result.

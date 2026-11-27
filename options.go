@@ -12,6 +12,9 @@ type config struct {
 	events              Events
 	syncEvents          bool
 
+	// rand returns a random number in [0, 1). Tests replace it.
+	rand func() float64
+
 	// onJoin, if set, is called when a GetOrLoad call attaches to a loader
 	// run that is already in progress. Only tests set it.
 	onJoin func()

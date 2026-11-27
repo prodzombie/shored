@@ -1299,8 +1299,7 @@ func TestHitPastEagerThresholdReturnsCachedValueAndRefreshesInBackground(t *test
 func TestGetOrLoadStoresValueWithJitteredTTL(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	c := shored.New[int](shored.WithClock(clock))
-	shored.SetRand(c, func() float64 { return 0.5 })
+	c := shored.New[int](shored.WithClock(clock), shored.WithRand(func() float64 { return 0.5 }))
 
 	// A draw of 0.5 with a fraction of 0.2 removes 10% of the TTL.
 	loader := func(context.Context) (int, error) { return 42, nil }
@@ -1327,8 +1326,8 @@ func TestEagerThresholdIsAFractionOfTheJitteredTTL(t *testing.T) {
 	c := shored.New[int](
 		shored.WithClock(clock),
 		shored.WithOnFinish(func() { finished <- struct{}{} }),
+		shored.WithRand(func() float64 { return 0.5 }),
 	)
-	shored.SetRand(c, func() float64 { return 0.5 })
 	// The TTL is jittered down to 9 minutes, so the value is due after 80% of
 	// that, 7m12s, rather than after 80% of the 10 minutes asked for.
 	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithTTLJitter(0.2), shored.WithRefreshAfter(0.8)}

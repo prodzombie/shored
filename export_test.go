@@ -6,10 +6,9 @@ func WithOnJoin(fn func()) Option {
 	return func(cfg *config) { cfg.onJoin = fn }
 }
 
-// SetRand makes c draw its random numbers in [0, 1) from fn. It must be
-// called before c is shared.
-func SetRand[V any](c *Cache[V], fn func() float64) {
-	c.rand = fn
+// WithRand makes the cache draw its random numbers in [0, 1) from fn.
+func WithRand(fn func() float64) Option {
+	return func(cfg *config) { cfg.rand = fn }
 }
 
 // WithOnFinish makes the cache call fn whenever a loader run has finished,

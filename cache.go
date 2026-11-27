@@ -42,7 +42,7 @@ type Cache[V any] struct {
 
 // New returns an empty cache.
 func New[V any](opts ...Option) *Cache[V] {
-	cfg := config{clock: realClock{}, defaultTTL: defaultTTL, defaultLoadLifetime: defaultLoadLifetime}
+	cfg := config{clock: realClock{}, defaultTTL: defaultTTL, defaultLoadLifetime: defaultLoadLifetime, rand: rand.Float64}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
@@ -53,7 +53,7 @@ func New[V any](opts ...Option) *Cache[V] {
 		table:               newTable[V](),
 		events:              cfg.events,
 		syncEvents:          cfg.syncEvents,
-		rand:                rand.Float64,
+		rand:                cfg.rand,
 		onJoin:              cfg.onJoin,
 		onFinish:            cfg.onFinish,
 		onEventDone:         cfg.onEventDone,

@@ -540,3 +540,36 @@ func TestGetOrLoadReportsLoadTimeoutWithOrWithoutFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestGetOrLoadReportsStaleIfErrorForEachCallerServedStale(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c, log, _ := newLoggedCache(shored.WithClock(clock))
+	joined := make(chan struct{}, 1)
+	shored.OnJoin(c, func() { joined <- struct{}{} })
+	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
+	ttl := time.Minute
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), staleIfError); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(ttl + time.Nanosecond)
+	g := newGate()
+
+	// Only the joiner asks for stale-if-error: a per-run event would follow
+	// the starter's options and report nothing.
+	starter := getOrLoadAsync(ctx, c, "answer", g.loader(0, errDatabaseDown))
+	receive(t, g.started, "the loader to start")
+	joiner := getOrLoadAsync(ctx, c, "answer", failingLoader, staleIfError)
+	receive(t, joined, "the joiner to attach to the run")
+	close(g.release)
+
+	if r := receive(t, starter, "the starter's result"); !errors.Is(r.err, errDatabaseDown) {
+		t.Fatalf("starter without stale-if-error: got (%d, %v), want error %v", r.value, r.err, errDatabaseDown)
+	}
+	if r := receive(t, joiner, "the joiner's result"); r.err != nil || r.value != 42 {
+		t.Fatalf("joiner with stale-if-error: got (%d, %v), want stale (42, nil)", r.value, r.err)
+	}
+	if got, want := log.only("StaleIfError"), []string{"StaleIfError answer"}; !slices.Equal(got, want) {
+		t.Fatalf("stale-if-error events: got %q, want %q", got, want)
+	}
+}

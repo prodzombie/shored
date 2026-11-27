@@ -54,6 +54,10 @@ type Events struct {
 	// (WithFallbackAfter) elapsed, whether it then falls back or fails with
 	// ErrLoadTimeout.
 	LoadTimeout func(ctx context.Context, key string)
+
+	// StaleIfError is called for each GetOrLoad caller that receives the
+	// expired value in place of the loader's result, under WithStaleIfError.
+	StaleIfError func(ctx context.Context, key string)
 }
 
 // WithEvents makes the cache report what happens to its keys to events.

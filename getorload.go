@@ -251,6 +251,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callCon
 	case <-r.done:
 		// Each caller applies its own stale-if-error to a failed run.
 		if r.err != nil && r.hasFallback(c.clock.Now(), cfg) {
+			c.notify(c.events.StaleIfError, ctx, key)
 			return r.stale.value, nil
 		}
 		return r.value, r.err

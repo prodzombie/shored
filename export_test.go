@@ -18,8 +18,8 @@ func WithOnFinish(fn func()) Option {
 	return func(cfg *config) { cfg.onFinish = fn }
 }
 
-// OnEventDone makes c call fn whenever an event handler call has returned.
-// It must be called before c is shared.
-func OnEventDone[V any](c *Cache[V], fn func()) {
-	c.onEventDone = fn
+// WithOnEventDone makes the cache call fn whenever an event handler call has
+// returned.
+func WithOnEventDone(fn func()) Option {
+	return func(cfg *config) { cfg.onEventDone = fn }
 }

@@ -105,11 +105,13 @@ func TestEventHandlerGetsCallerValuesButNotItsCancellation(t *testing.T) {
 
 func TestPanickingEventHandlerDoesNotCrash(t *testing.T) {
 	ctx := context.Background()
-	c := shored.New[int](shored.WithEvents(shored.Events{
-		Hit: func(ctx context.Context, key string) { panic("handler bug") },
-	}))
 	done := make(chan struct{})
-	shored.OnEventDone(c, func() { close(done) })
+	c := shored.New[int](
+		shored.WithEvents(shored.Events{
+			Hit: func(ctx context.Context, key string) { panic("handler bug") },
+		}),
+		shored.WithOnEventDone(func() { close(done) }),
+	)
 
 	if err := c.Set(ctx, "answer", 42); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)

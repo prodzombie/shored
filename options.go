@@ -19,6 +19,10 @@ type config struct {
 	// onFinish, if set, is called when a loader run has finished, after its
 	// result was stored or discarded. Only tests set it.
 	onFinish func()
+
+	// onEventDone, if set, is called after an event handler call has returned.
+	// Only tests set it.
+	onEventDone func()
 }
 
 // WithClock makes the cache read the time from clock instead of the system clock.

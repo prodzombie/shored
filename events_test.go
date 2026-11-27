@@ -48,3 +48,24 @@ func TestGetReportsMissForExpiredValue(t *testing.T) {
 		t.Fatalf("Miss: got key %q, want %q", key, "answer")
 	}
 }
+
+func TestGetDoesNotWaitForEventHandlers(t *testing.T) {
+	ctx := context.Background()
+	release := make(chan struct{})
+	defer close(release)
+	block := func(ctx context.Context, key string) { <-release }
+	c := shored.New[int](shored.WithEvents(shored.Events{Hit: block, Miss: block}))
+
+	if err := c.Set(ctx, "answer", 42); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+
+	for _, key := range []string{"answer", "missing"} {
+		returned := make(chan struct{})
+		go func() {
+			c.Get(ctx, key)
+			close(returned)
+		}()
+		receive(t, returned, "Get("+key+") to return while its handler is still running")
+	}
+}

@@ -14,6 +14,15 @@ type Events struct {
 }
 
 // WithEvents makes the cache report what happens to its keys to events.
+// Each function runs on its own goroutine, so the call that caused the event
+// does not wait for it.
 func WithEvents(events Events) Option {
 	return func(cfg *config) { cfg.events = events }
+}
+
+// notify starts handler, if set, without waiting for it.
+func notify(handler func(context.Context, string), ctx context.Context, key string) {
+	if handler != nil {
+		go handler(ctx, key)
+	}
 }

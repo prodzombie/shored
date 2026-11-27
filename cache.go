@@ -21,6 +21,7 @@ type Cache[V any] struct {
 	defaultTTL          time.Duration
 	defaultLoadLifetime time.Duration
 	table               *table[V]
+	events              Events
 
 	// rand returns a random number in [0, 1). Tests replace it.
 	rand func() float64
@@ -45,6 +46,7 @@ func New[V any](opts ...Option) *Cache[V] {
 		defaultTTL:          cfg.defaultTTL,
 		defaultLoadLifetime: cfg.defaultLoadLifetime,
 		table:               newTable[V](),
+		events:              cfg.events,
 		rand:                rand.Float64,
 	}
 }
@@ -75,6 +77,9 @@ func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	if !ok || !e.isFresh(c.clock.Now()) {
 		var zero V
 		return zero, false, nil
+	}
+	if c.events.Hit != nil {
+		c.events.Hit(ctx, key)
 	}
 	return e.value, true, nil
 }

@@ -16,13 +16,35 @@ var ErrLoadTimeout = errors.New("shored: load timed out")
 // Loader produces the value for a key that is missing from the cache.
 type Loader[V any] func(ctx context.Context) (V, error)
 
-// run is one loader call in progress for a key. Callers that miss on the
-// same key while it runs wait for its result instead of calling their own
-// loader. value and err are written before done is closed and only read after.
-type run[V any] struct {
+// result is what a run gives the callers waiting for it. It is written once:
+// value and err are written before done is closed and only read after, so
+// they need no lock.
+type result[V any] struct {
 	done  chan struct{}
 	value V
 	err   error
+
+	// released guards closing done: both the loader finishing and the run's
+	// lifetime ending try to release the result, and only the first one
+	// counts.
+	released sync.Once
+}
+
+// release records the value and error every waiting caller receives, and
+// wakes them. Only the first call has an effect.
+func (r *result[V]) release(v V, err error) {
+	r.released.Do(func() {
+		r.value, r.err = v, err
+		close(r.done)
+	})
+}
+
+// run is one loader call in progress for a key. Callers that miss on the
+// same key while it runs wait for its result instead of calling their own
+// loader.
+type run[V any] struct {
+	// result is embedded: r.done, r.value, r.err and r.release are its own.
+	result[V]
 
 	// stale is the expired entry found when the run started, if any. It is
 	// the fallback used by stale-if-error when the loader fails.
@@ -33,10 +55,6 @@ type run[V any] struct {
 	// while r runs. r's result then goes to its callers but is not stored,
 	// so the newer write is kept.
 	superseded bool
-
-	// released guards closing done: both the loader finishing and the run's
-	// lifetime ending try to release r, and only the first one counts.
-	released sync.Once
 
 	// lifetime, if set, ends r when it fires. It is created before the
 	// loader starts and stopped by finish before r is released, so no
@@ -59,15 +77,6 @@ type run[V any] struct {
 	// eager is set, before r is registered, when a hit started r to refresh
 	// stale, a value that was still fresh.
 	eager bool
-}
-
-// release records the result every caller waiting on r receives, and wakes
-// them. Only the first call has an effect.
-func (r *run[V]) release(v V, err error) {
-	r.released.Do(func() {
-		r.value, r.err = v, err
-		close(r.done)
-	})
 }
 
 // GetOrLoad returns the value stored under key or, on a miss, the value produced by loader.
@@ -114,7 +123,7 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 // when its callers all stop waiting under WithCancelWhenAbandoned.
 func newRun[V any](ctx context.Context, cfg callConfig) (*run[V], context.Context) {
 	loaderCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	r := &run[V]{done: make(chan struct{}), cancel: cancel, cfg: cfg}
+	r := &run[V]{result: result[V]{done: make(chan struct{})}, cancel: cancel, cfg: cfg}
 	return r, loaderCtx
 }
 

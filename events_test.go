@@ -503,3 +503,40 @@ func TestGetOrLoadReportsNoRefreshForHitDuringRunningRefresh(t *testing.T) {
 		t.Fatalf("refresh events of a hit starting the refresh and one during it: got %q, want %q", got, want)
 	}
 }
+
+func TestGetOrLoadReportsLoadTimeoutWithOrWithoutFallback(t *testing.T) {
+	timeout := 100 * time.Millisecond
+	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
+	cases := []struct {
+		name     string
+		callOpts []shored.CallOption
+	}{
+		{name: "timeout without fallback", callOpts: []shored.CallOption{shored.WithTimeout(timeout)}},
+		{name: "fallback after", callOpts: []shored.CallOption{staleIfError, shored.WithFallbackAfter(timeout)}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+			c, log, _ := newLoggedCache(shored.WithClock(clock))
+			g := newGate()
+			defer close(g.release)
+			// Both cases find the same expired value, so they differ only in
+			// their options: without stale-if-error it is a plain miss.
+			ttl := time.Minute
+			if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), staleIfError); err != nil {
+				t.Fatalf("Set: unexpected error: %v", err)
+			}
+			clock.Advance(ttl + time.Nanosecond)
+
+			caller := getOrLoadAsync(ctx, c, "answer", g.loader(7, nil), tc.callOpts...)
+			waitForTimers(t, clock, 2)
+			clock.Advance(timeout)
+			receive(t, caller, "the caller to time out")
+
+			if got, want := log.only("LoadTimeout"), []string{"LoadTimeout answer"}; !slices.Equal(got, want) {
+				t.Fatalf("timeout events: got %q, want %q", got, want)
+			}
+		})
+	}
+}

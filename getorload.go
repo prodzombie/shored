@@ -259,6 +259,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callCon
 		return zero, ctx.Err()
 	case <-expired:
 		c.leave(key, r)
+		c.notify(c.events.LoadTimeout, ctx, key)
 		// Check again now: the max age may have passed while waiting.
 		e, ok := r.fallback(c.clock.Now(), cfg)
 		if !ok {

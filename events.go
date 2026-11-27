@@ -48,6 +48,12 @@ type Events struct {
 	// starts its eager refresh. How the refresh ends is reported by
 	// BackgroundLoadSuccess or BackgroundLoadError.
 	Refresh func(ctx context.Context, key string)
+
+	// LoadTimeout is called when a GetOrLoad caller stops waiting for the
+	// loader because its timeout (WithTimeout) or its fallback delay
+	// (WithFallbackAfter) elapsed, whether it then falls back or fails with
+	// ErrLoadTimeout.
+	LoadTimeout func(ctx context.Context, key string)
 }
 
 // WithEvents makes the cache report what happens to its keys to events.

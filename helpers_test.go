@@ -98,6 +98,7 @@ func (l *eventLog) events() shored.Events {
 		LoadError:             recordError("LoadError"),
 		BackgroundLoadError:   recordError("BackgroundLoadError"),
 		Refresh:               record("Refresh"),
+		LoadTimeout:           record("LoadTimeout"),
 	}
 }
 

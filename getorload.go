@@ -46,6 +46,10 @@ type run[V any] struct {
 	// result is embedded: r.done, r.value, r.err and r.release are its own.
 	result[V]
 
+	// key is the key r loads. A run is for one key from start to end, so
+	// whoever holds r knows the key.
+	key string
+
 	// stale is the expired entry found when the run started, if any. It is
 	// the fallback used by stale-if-error when the loader fails.
 	stale    entry[V]
@@ -87,10 +91,10 @@ type run[V any] struct {
 func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], opts ...CallOption) (V, error) {
 	cfg := c.resolve(opts)
 
-	fresh, loaderCtx := newRun[V](ctx, cfg)
-	v, hit, r, started := c.table.acquire(key, c.clock.Now(), fresh)
+	fresh, loaderCtx := newRun[V](ctx, key, cfg)
+	v, hit, r, started := c.table.acquire(c.clock.Now(), fresh)
 	if started {
-		c.start(loaderCtx, key, r, loader)
+		c.start(loaderCtx, r, loader)
 	} else {
 		fresh.cancel() // fresh was not used.
 	}
@@ -108,19 +112,19 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 	if !started && c.onJoin != nil {
 		c.onJoin()
 	}
-	return c.await(ctx, key, r, cfg)
+	return c.await(ctx, r, cfg)
 }
 
-// newRun returns a run that is ready to be registered, and the context its
-// loader will receive.
+// newRun returns a run for key that is ready to be registered, and the
+// context its loader will receive.
 //
 // That context keeps the caller's values but not its cancellation, so that a
 // caller giving up does not stop the loader: its result is still cached for
 // the next caller. Only the run itself cancels it: when its lifetime ends, or
 // when its callers all stop waiting under WithCancelWhenAbandoned.
-func newRun[V any](ctx context.Context, cfg callConfig) (*run[V], context.Context) {
+func newRun[V any](ctx context.Context, key string, cfg callConfig) (*run[V], context.Context) {
 	loaderCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	r := &run[V]{result: result[V]{done: make(chan struct{})}, cancel: cancel, cfg: cfg}
+	r := &run[V]{result: result[V]{done: make(chan struct{})}, key: key, cancel: cancel, cfg: cfg}
 	return r, loaderCtx
 }
 
@@ -144,13 +148,13 @@ func (r *run[V]) asRefreshOf(e entry[V]) {
 // start launches r, which the table has just registered: it calls loader
 // with ctx on its own goroutine and, if r's lifetime is limited, starts that
 // timer first. It does not wait for the result.
-func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], loader Loader[V]) {
+func (c *Cache[V]) start(ctx context.Context, r *run[V], loader Loader[V]) {
 	// A negative lifetime has already expired: its timer fires at once.
 	if r.cfg.loadLifetime != 0 {
 		r.lifetime = c.clock.NewTimer(r.cfg.loadLifetime)
-		go c.endAtLifetime(key, r)
+		go c.endAtLifetime(r)
 	}
-	go c.execute(ctx, key, r, loader)
+	go c.execute(ctx, r, loader)
 }
 
 // endAtLifetime ends r if its lifetime fires before r finishes: it cancels
@@ -158,15 +162,15 @@ func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], loader Load
 // then releases the callers waiting on it with ErrLoadTimeout. A run ended
 // this way has failed, so it first stores what finish would store for that
 // failure: whichever of the two gets there first, the outcome is the same.
-func (c *Cache[V]) endAtLifetime(key string, r *run[V]) {
+func (c *Cache[V]) endAtLifetime(r *run[V]) {
 	select {
 	case <-r.done:
 	case <-r.lifetime.C():
 		r.cancel()
 		if e, ok := r.failureEntry(c.clock.Now()); ok {
-			c.table.storeWhileRunning(key, r, e)
+			c.table.storeWhileRunning(r, e)
 		}
-		c.table.abandon(key, r)
+		c.table.abandon(r)
 		var zero V
 		r.release(zero, ErrLoadTimeout)
 	}
@@ -175,7 +179,7 @@ func (c *Cache[V]) endAtLifetime(key string, r *run[V]) {
 // execute calls loader and finishes r however the loader exits. A panic
 // would otherwise crash the program from a goroutine the caller does not own,
 // and leave every waiter blocked.
-func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], loader Loader[V]) {
+func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V]) {
 	var (
 		v        V
 		err      error
@@ -189,7 +193,7 @@ func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], loader Lo
 			// The loader called runtime.Goexit, for example through t.FailNow.
 			err = errors.New("shored: loader exited without returning")
 		}
-		c.finish(ctx, key, r, v, err)
+		c.finish(ctx, r, v, err)
 	}()
 	v, err = loader(ctx)
 	returned = true
@@ -260,7 +264,7 @@ func (c *Cache[V]) timeout(r *run[V], cfg callConfig) time.Duration {
 // await returns the result of r, or gives up first if ctx ends or the
 // caller's own timeout in cfg elapses. On a timeout the caller gets the
 // stale fallback if there is one, and ErrLoadTimeout otherwise.
-func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callConfig) (V, error) {
+func (c *Cache[V]) await(ctx context.Context, r *run[V], cfg callConfig) (V, error) {
 	// A nil channel never delivers, so without a timeout that case of the
 	// select can never be chosen. A negative timeout has already expired:
 	// its timer fires at once. The timer is stopped however await returns,
@@ -277,31 +281,31 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callCon
 	case <-r.done:
 		// Each caller applies its own stale-if-error to a failed run.
 		if r.err != nil && r.hasFallback(c.clock.Now(), cfg) {
-			c.emit.staleIfError(ctx, key)
+			c.emit.staleIfError(ctx, r.key)
 			return r.stale.value, nil
 		}
 		return r.value, r.err
 	case <-ctx.Done():
-		c.leave(key, r)
+		c.leave(r)
 		return zero, ctx.Err()
 	case <-expired:
-		c.leave(key, r)
-		c.emit.loadTimeout(ctx, key)
+		c.leave(r)
+		c.emit.loadTimeout(ctx, r.key)
 		// Check again now: the max age may have passed while waiting.
 		e, ok := r.fallback(c.clock.Now(), cfg)
 		if !ok {
 			return zero, ErrLoadTimeout
 		}
-		c.table.storeWhileRunning(key, r, e)
-		c.emit.staleIfError(ctx, key)
+		c.table.storeWhileRunning(r, e)
+		c.emit.staleIfError(ctx, r.key)
 		return e.value, nil
 	}
 }
 
 // leave counts the caller out of r and, if that abandoned r, cancels its
 // loader. The table decides; the cache acts on it outside the table's lock.
-func (c *Cache[V]) leave(key string, r *run[V]) {
-	if c.table.leave(key, r) {
+func (c *Cache[V]) leave(r *run[V]) {
+	if c.table.leave(r) {
 		r.cancel()
 	}
 }
@@ -313,7 +317,7 @@ func (c *Cache[V]) leave(key string, r *run[V]) {
 // The loader's error is kept, so each caller can apply its own stale-if-error.
 // Events are reported with ctx, the loader's context, once the callers are
 // released, so a sync handler does not delay them.
-func (c *Cache[V]) finish(ctx context.Context, key string, r *run[V], v V, err error) {
+func (c *Cache[V]) finish(ctx context.Context, r *run[V], v V, err error) {
 	var e entry[V]
 	store := err == nil
 	if store {
@@ -323,19 +327,19 @@ func (c *Cache[V]) finish(ctx context.Context, key string, r *run[V], v V, err e
 		v = zero
 		e, store = r.failureEntry(c.clock.Now())
 	}
-	stored, background := c.table.complete(key, r, e, store)
+	stored, background := c.table.complete(r, e, store)
 	if r.lifetime != nil {
 		r.lifetime.Stop()
 	}
 	r.release(v, err)
 	if err == nil {
-		c.emit.loadSuccess(ctx, key, background)
+		c.emit.loadSuccess(ctx, r.key, background)
 		// A newer write discards the loaded value: it was not set.
 		if stored {
-			c.emit.set(ctx, key)
+			c.emit.set(ctx, r.key)
 		}
 	} else {
-		c.emit.loadError(ctx, key, err, background)
+		c.emit.loadError(ctx, r.key, err, background)
 	}
 	if c.onFinish != nil {
 		c.onFinish()

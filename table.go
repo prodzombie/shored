@@ -78,10 +78,10 @@ func (t *table[V]) expire(key string) {
 	}
 }
 
-// acquire returns the value for key if it is fresh at now. Otherwise it
-// returns the run in progress for key or, if there is none, registers fresh
-// as the new run, reporting whether it started it. fresh is fully set up
-// before any other caller can see it.
+// acquire returns the value for fresh's key if it is fresh at now. Otherwise
+// it returns the run in progress for that key or, if there is none, registers
+// fresh as the new run, reporting whether it started it. fresh is fully set
+// up before any other caller can see it.
 //
 // A hit on a value that is due for an eager refresh also registers fresh, with
 // no caller waiting on it, and reports both hit and started, unless a run is
@@ -90,9 +90,10 @@ func (t *table[V]) expire(key string) {
 // Checking for a value and joining or starting a run must be one step: a run
 // that finished in between would otherwise go unnoticed and the loader would
 // be called a second time.
-func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, hit bool, r *run[V], started bool) {
+func (t *table[V]) acquire(now time.Time, fresh *run[V]) (value V, hit bool, r *run[V], started bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	key := fresh.key
 	e, found := t.entries[key]
 	if found && e.isFresh(now) {
 		if _, running := t.runs[key]; running || !e.isDue(now) {
@@ -119,12 +120,12 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 //
 // Counting the caller out and abandoning r must be one step: a caller
 // arriving in between would join a run that is about to be cancelled.
-func (t *table[V]) leave(key string, r *run[V]) (abandoned bool) {
+func (t *table[V]) leave(r *run[V]) (abandoned bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r.reg.waiters--
 	if r.reg.waiters == 0 && r.cfg.cancelWhenAbandoned {
-		t.unregister(key, r)
+		t.unregister(r)
 		return true
 	}
 	return false
@@ -136,46 +137,46 @@ func (t *table[V]) leave(key string, r *run[V]) (abandoned bool) {
 //
 // Storing the value and removing the run must be one step: a caller arriving
 // in between would find neither and call the loader again.
-func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) (stored, background bool) {
+func (t *table[V]) complete(r *run[V], e entry[V], store bool) (stored, background bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	background = r.reg.waiters == 0
 	stored = store && !r.reg.superseded
 	if stored {
-		t.entries[key] = e
+		t.entries[r.key] = e
 	}
 	// A run that was abandoned may finish after a newer run started for the
 	// same key: only remove the registration if it is still r's.
-	if t.runs[key] == r {
-		delete(t.runs, key)
+	if t.runs[r.key] == r {
+		delete(t.runs, r.key)
 	}
 	return stored, background
 }
 
-// abandon unregisters r, if it is still the run in progress for key, so the
-// next caller starts a new run instead of joining it. r is superseded, so its
-// late result, if it ever comes, is not stored.
-func (t *table[V]) abandon(key string, r *run[V]) {
+// abandon unregisters r, if it is still the run in progress for its key, so
+// the next caller starts a new run instead of joining it. r is superseded, so
+// its late result, if it ever comes, is not stored.
+func (t *table[V]) abandon(r *run[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.unregister(key, r)
+	t.unregister(r)
 }
 
 // unregister is abandon for a caller that already holds the lock.
-func (t *table[V]) unregister(key string, r *run[V]) {
-	if t.runs[key] == r {
-		delete(t.runs, key)
+func (t *table[V]) unregister(r *run[V]) {
+	if t.runs[r.key] == r {
+		delete(t.runs, r.key)
 	}
 	r.reg.superseded = true
 }
 
 // storeWhileRunning stores e only while r is still the run in progress for
-// key and was not superseded: neither r's fresh value, if it finished in the
-// meantime, nor a newer write may be overwritten.
-func (t *table[V]) storeWhileRunning(key string, r *run[V], e entry[V]) {
+// its key and was not superseded: neither r's fresh value, if it finished in
+// the meantime, nor a newer write may be overwritten.
+func (t *table[V]) storeWhileRunning(r *run[V], e entry[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.runs[key] == r && !r.reg.superseded {
-		t.entries[key] = e
+	if t.runs[r.key] == r && !r.reg.superseded {
+		t.entries[r.key] = e
 	}
 }

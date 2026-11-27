@@ -257,3 +257,28 @@ func TestGetOrLoadReportsHit(t *testing.T) {
 		t.Fatalf("Hit: got key %q, want %q", key, "answer")
 	}
 }
+
+func TestGetOrLoadReportsMissForStarterAndJoiner(t *testing.T) {
+	ctx := context.Background()
+	misses := make(chan string, 2)
+	c := shored.New[int](shored.WithEvents(shored.Events{
+		Miss: func(ctx context.Context, key string) { misses <- key },
+	}))
+	joined := make(chan struct{}, 1)
+	shored.OnJoin(c, func() { joined <- struct{}{} })
+	g := newGate()
+
+	starter := getOrLoadAsync(ctx, c, "answer", g.loader(7, nil))
+	receive(t, g.started, "the loader to start")
+	joiner := getOrLoadAsync(ctx, c, "answer", failingLoader)
+	receive(t, joined, "the joiner to attach to the run")
+	close(g.release)
+	receive(t, starter, "the starter's result")
+	receive(t, joiner, "the joiner's result")
+
+	for _, who := range []string{"first", "second"} {
+		if key := receive(t, misses, "the "+who+" Miss event"); key != "answer" {
+			t.Fatalf("Miss: got key %q, want %q", key, "answer")
+		}
+	}
+}

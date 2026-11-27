@@ -99,6 +99,8 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 		c.notify(c.events.Hit, ctx, key)
 		return v, nil
 	}
+	// Joining a run is a miss too: there was no value for this caller.
+	c.notify(c.events.Miss, ctx, key)
 	if !started && c.onJoin != nil {
 		c.onJoin()
 	}

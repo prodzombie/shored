@@ -10,7 +10,8 @@ type Events struct {
 	// Hit is called when Get or GetOrLoad finds a value.
 	Hit func(ctx context.Context, key string)
 
-	// Miss is called when Get finds no value, or only an expired one.
+	// Miss is called when Get or GetOrLoad finds no value, or only an expired
+	// one, including when GetOrLoad joins a load already in progress.
 	Miss func(ctx context.Context, key string)
 
 	// Set is called for every call to Set.

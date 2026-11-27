@@ -7,7 +7,7 @@ import "context"
 // the values of the context of the call that caused the event, but not its
 // cancellation, and the key the event is about.
 type Events struct {
-	// Hit is called when Get finds a value.
+	// Hit is called when Get or GetOrLoad finds a value.
 	Hit func(ctx context.Context, key string)
 
 	// Miss is called when Get finds no value, or only an expired one.

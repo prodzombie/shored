@@ -235,3 +235,25 @@ func TestExpireReportsExpireEvenForMissingKey(t *testing.T) {
 		t.Fatalf("Expire event: got key %q, want %q", key, "missing")
 	}
 }
+
+func TestGetOrLoadReportsHit(t *testing.T) {
+	ctx := context.Background()
+	hits := make(chan string, 1)
+	c := shored.New[int](shored.WithEvents(shored.Events{
+		Hit: func(ctx context.Context, key string) { hits <- key },
+	}))
+
+	if err := c.Set(ctx, "answer", 42); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	if _, err := c.GetOrLoad(ctx, "answer", func(ctx context.Context) (int, error) {
+		t.Error("loader called on a hit")
+		return 0, nil
+	}); err != nil {
+		t.Fatalf("GetOrLoad: unexpected error: %v", err)
+	}
+
+	if key := receive(t, hits, "the Hit event"); key != "answer" {
+		t.Fatalf("Hit: got key %q, want %q", key, "answer")
+	}
+}

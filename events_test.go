@@ -187,3 +187,19 @@ func TestSyncEventHandlerCanWriteToTheCache(t *testing.T) {
 
 	receive(t, returned, "Get to return after its Hit handler wrote to the cache")
 }
+
+func TestSetReportsSet(t *testing.T) {
+	ctx := context.Background()
+	sets := make(chan string, 1)
+	c := shored.New[int](shored.WithEvents(shored.Events{
+		Set: func(ctx context.Context, key string) { sets <- key },
+	}))
+
+	if err := c.Set(ctx, "answer", 42); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+
+	if key := receive(t, sets, "the Set event"); key != "answer" {
+		t.Fatalf("Set event: got key %q, want %q", key, "answer")
+	}
+}

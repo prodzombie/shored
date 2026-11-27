@@ -12,6 +12,9 @@ type Events struct {
 
 	// Miss is called when Get finds no value, or only an expired one.
 	Miss func(ctx context.Context, key string)
+
+	// Set is called for every call to Set.
+	Set func(ctx context.Context, key string)
 }
 
 // WithEvents makes the cache report what happens to its keys to events.

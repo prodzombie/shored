@@ -60,6 +60,7 @@ func New[V any](opts ...Option) *Cache[V] {
 // Set stores value under key, replacing any previous value.
 func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOption) error {
 	c.table.set(key, c.newEntry(value, c.resolve(opts)))
+	c.notify(c.events.Set, ctx, key)
 	return nil
 }
 

@@ -56,7 +56,9 @@ type Events struct {
 	LoadTimeout func(ctx context.Context, key string)
 
 	// StaleIfError is called for each GetOrLoad caller that receives the
-	// expired value in place of the loader's result, under WithStaleIfError.
+	// expired value in place of the loader's result, under WithStaleIfError:
+	// because the loader failed, or because its fallback delay
+	// (WithFallbackAfter) elapsed, after LoadTimeout.
 	StaleIfError func(ctx context.Context, key string)
 }
 

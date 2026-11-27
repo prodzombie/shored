@@ -267,6 +267,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callCon
 			return zero, ErrLoadTimeout
 		}
 		c.table.storeWhileRunning(key, r, e)
+		c.notify(c.events.StaleIfError, ctx, key)
 		return e.value, nil
 	}
 }

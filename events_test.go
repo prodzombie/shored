@@ -573,3 +573,30 @@ func TestGetOrLoadReportsStaleIfErrorForEachCallerServedStale(t *testing.T) {
 		t.Fatalf("stale-if-error events: got %q, want %q", got, want)
 	}
 }
+
+func TestGetOrLoadReportsStaleIfErrorAfterFallbackDelay(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c, log, _ := newLoggedCache(shored.WithClock(clock))
+	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
+	ttl := time.Minute
+	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), staleIfError); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(ttl + time.Nanosecond)
+	fallbackAfter := 100 * time.Millisecond
+	g := newGate()
+	defer close(g.release)
+
+	caller := getOrLoadAsync(ctx, c, "answer", g.loader(7, nil), staleIfError, shored.WithFallbackAfter(fallbackAfter))
+	waitForTimers(t, clock, 2)
+	clock.Advance(fallbackAfter)
+
+	if r := receive(t, caller, "the caller to fall back"); r.err != nil || r.value != 42 {
+		t.Fatalf("GetOrLoad past the fallback delay: got (%d, %v), want stale (42, nil)", r.value, r.err)
+	}
+	got := log.only("Miss", "LoadTimeout", "StaleIfError")
+	if want := []string{"Miss answer", "LoadTimeout answer", "StaleIfError answer"}; !slices.Equal(got, want) {
+		t.Fatalf("events of a caller falling back after its delay: got %q, want %q", got, want)
+	}
+}

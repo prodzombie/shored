@@ -1,6 +1,7 @@
 package shored
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -9,7 +10,10 @@ func TestStoreWhileRunningKeepsValueOfFinishedRun(t *testing.T) {
 	tbl := newTable[int]()
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	_, _, r, started := tbl.acquire("answer", now, &run[int]{done: make(chan struct{})})
+	fresh, _ := newRun[int](context.Background(), callConfig{})
+	defer fresh.cancel()
+
+	_, _, r, started := tbl.acquire("answer", now, fresh)
 	if !started {
 		t.Fatalf("acquire on an empty table: did not start a run")
 	}

@@ -121,13 +121,15 @@ func (t *table[V]) leave(key string, r *run[V]) (abandoned bool) {
 }
 
 // complete ends r, storing e first when store is true and r was not
-// superseded by a newer write. It reports whether it stored e.
+// superseded by a newer write. It reports whether it stored e, and whether r
+// completed in the background, with no caller waiting for it any more.
 //
 // Storing the value and removing the run must be one step: a caller arriving
 // in between would find neither and call the loader again.
-func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) (stored bool) {
+func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) (stored, background bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	background = r.waiters == 0
 	stored = store && !r.superseded
 	if stored {
 		t.entries[key] = e
@@ -137,7 +139,7 @@ func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) (stor
 	if t.runs[key] == r {
 		delete(t.runs, key)
 	}
-	return stored
+	return stored, background
 }
 
 // abandon unregisters r, if it is still the run in progress for key, so the

@@ -28,6 +28,11 @@ type Events struct {
 	// value. It receives the values of the context of the call that started
 	// the loader.
 	LoadSuccess func(ctx context.Context, key string)
+
+	// BackgroundLoadSuccess is called instead of LoadSuccess when no caller
+	// is waiting for the loader any more when it returns a value, as with an
+	// eager refresh or once every caller has timed out or left.
+	BackgroundLoadSuccess func(ctx context.Context, key string)
 }
 
 // WithEvents makes the cache report what happens to its keys to events.

@@ -379,3 +379,36 @@ func TestGetOrLoadReportsNoSetForDiscardedValue(t *testing.T) {
 	default:
 	}
 }
+
+func TestGetOrLoadReportsBackgroundLoadSuccessAfterCallersLeft(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	successes := make(chan string, 1)
+	backgroundSuccesses := make(chan string, 1)
+	// Sync events are reported before OnFinish, so once the run has finished
+	// a missing event will never come.
+	c := shored.New[int](shored.WithClock(clock), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		LoadSuccess:           func(ctx context.Context, key string) { successes <- key },
+		BackgroundLoadSuccess: func(ctx context.Context, key string) { backgroundSuccesses <- key },
+	}))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	timeout := 100 * time.Millisecond
+	g := newGate()
+
+	caller := getOrLoadAsync(ctx, c, "answer", g.loader(7, nil), shored.WithTimeout(timeout))
+	waitForTimers(t, clock, 2)
+	clock.Advance(timeout)
+	receive(t, caller, "the caller to time out")
+	close(g.release)
+	receive(t, finished, "the run to finish")
+
+	if key := receive(t, backgroundSuccesses, "the BackgroundLoadSuccess event"); key != "answer" {
+		t.Fatalf("BackgroundLoadSuccess: got key %q, want %q", key, "answer")
+	}
+	select {
+	case key := <-successes:
+		t.Fatalf("got LoadSuccess event for %q, whose load nobody was waiting for", key)
+	default:
+	}
+}

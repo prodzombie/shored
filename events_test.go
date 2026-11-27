@@ -412,3 +412,39 @@ func TestGetOrLoadReportsBackgroundLoadSuccessAfterCallersLeft(t *testing.T) {
 	default:
 	}
 }
+
+func TestGetOrLoadReportsEagerRefreshAsBackgroundLoadSuccess(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	successes := make(chan string, 1)
+	backgroundSuccesses := make(chan string, 1)
+	// Sync events are reported before OnFinish, so once the run has finished
+	// a missing event will never come.
+	c := shored.New[int](shored.WithClock(clock), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		LoadSuccess:           func(ctx context.Context, key string) { successes <- key },
+		BackgroundLoadSuccess: func(ctx context.Context, key string) { backgroundSuccesses <- key },
+	}))
+	finished := make(chan struct{}, 1)
+	shored.OnFinish(c, func() { finished <- struct{}{} })
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	g := newGate()
+
+	if _, err := c.GetOrLoad(ctx, "answer", g.loader(2, nil), opts...); err != nil {
+		t.Fatalf("GetOrLoad: unexpected error: %v", err)
+	}
+	close(g.release)
+	receive(t, finished, "the refresh to finish")
+
+	if key := receive(t, backgroundSuccesses, "the BackgroundLoadSuccess event"); key != "answer" {
+		t.Fatalf("BackgroundLoadSuccess: got key %q, want %q", key, "answer")
+	}
+	select {
+	case key := <-successes:
+		t.Fatalf("got LoadSuccess event for %q, an eager refresh nobody waited for", key)
+	default:
+	}
+}

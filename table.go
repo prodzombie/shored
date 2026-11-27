@@ -88,7 +88,7 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 		fresh.eager = true
 		// Nobody waits for an eager refresh, so it always completes in the
 		// background, even if callers that join it later leave.
-		fresh.cancelWhenAbandoned = false
+		fresh.cfg.cancelWhenAbandoned = false
 		t.runs[key] = fresh
 		return e.value, true, fresh, true
 	}
@@ -113,7 +113,7 @@ func (t *table[V]) leave(key string, r *run[V]) (abandoned bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r.waiters--
-	if r.waiters == 0 && r.cancelWhenAbandoned {
+	if r.waiters == 0 && r.cfg.cancelWhenAbandoned {
 		t.unregister(key, r)
 		return true
 	}

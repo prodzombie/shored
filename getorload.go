@@ -51,11 +51,15 @@ type run[V any] struct {
 	// caller sees it still pending once it has its answer.
 	lifetime Timer
 
-	// cancel cancels the loader's context. cancelWhenAbandoned means the
-	// last caller to stop waiting cancels it. Both are set before r is
-	// registered, so every caller sees them.
-	cancel              context.CancelFunc
-	cancelWhenAbandoned bool
+	// cancel cancels the loader's context. It is set before r is registered,
+	// so every caller sees it.
+	cancel context.CancelFunc
+
+	// cfg is the configuration of the caller that started r: the run belongs
+	// to that caller, so cfg decides what r stores, how long it can last and
+	// whether the last caller to stop waiting cancels it. It is not changed
+	// once r is registered, so it is read without the table's lock.
+	cfg callConfig
 
 	// waiters counts the callers waiting for r, under the table's lock.
 	waiters int
@@ -91,7 +95,7 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 		fresh.cancel() // fresh was not used.
 	}
 	if started {
-		c.start(loaderCtx, key, r, loader, cfg)
+		c.start(loaderCtx, key, r, loader)
 	}
 	if hit {
 		// A hit that started a run refreshes the value eagerly: the caller
@@ -119,20 +123,20 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 // when its callers all stop waiting under WithCancelWhenAbandoned.
 func newRun[V any](ctx context.Context, cfg callConfig) (*run[V], context.Context) {
 	loaderCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	r := &run[V]{done: make(chan struct{}), cancel: cancel, cancelWhenAbandoned: cfg.cancelWhenAbandoned}
+	r := &run[V]{done: make(chan struct{}), cancel: cancel, cfg: cfg}
 	return r, loaderCtx
 }
 
 // start launches r, which the table has just registered: it calls loader
-// with ctx on its own goroutine and, if cfg limits the run's lifetime, starts
-// that timer first. It does not wait for the result.
-func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], loader Loader[V], cfg callConfig) {
+// with ctx on its own goroutine and, if r's lifetime is limited, starts that
+// timer first. It does not wait for the result.
+func (c *Cache[V]) start(ctx context.Context, key string, r *run[V], loader Loader[V]) {
 	// A negative lifetime has already expired: its timer fires at once.
-	if cfg.loadLifetime != 0 {
-		r.lifetime = c.clock.NewTimer(cfg.loadLifetime)
+	if r.cfg.loadLifetime != 0 {
+		r.lifetime = c.clock.NewTimer(r.cfg.loadLifetime)
 		go c.endAtLifetime(key, r)
 	}
-	go c.execute(ctx, key, r, loader, cfg)
+	go c.execute(ctx, key, r, loader)
 }
 
 // endAtLifetime ends r if its lifetime fires before r finishes: it cancels
@@ -158,7 +162,7 @@ func (c *Cache[V]) endAtLifetime(key string, r *run[V]) {
 // execute calls loader and finishes r however the loader exits. A panic
 // would otherwise crash the program from a goroutine the caller does not own,
 // and leave every waiter blocked.
-func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], loader Loader[V], cfg callConfig) {
+func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], loader Loader[V]) {
 	var (
 		v        V
 		err      error
@@ -172,7 +176,7 @@ func (c *Cache[V]) execute(ctx context.Context, key string, r *run[V], loader Lo
 			// The loader called runtime.Goexit, for example through t.FailNow.
 			err = errors.New("shored: loader exited without returning")
 		}
-		c.finish(ctx, key, r, v, err, cfg)
+		c.finish(ctx, key, r, v, err)
 	}()
 	v, err = loader(ctx)
 	returned = true
@@ -282,21 +286,22 @@ func (c *Cache[V]) leave(key string, r *run[V]) {
 
 // finish records the result of r, stores what the caller that started r asked
 // for (the value on success, the stale fallback on failure), and releases
-// every caller waiting on r. cfg is that starting caller's configuration.
+// every caller waiting on r. What is stored follows r.cfg, that starting
+// caller's configuration.
 // The loader's error is kept, so each caller can apply its own stale-if-error.
 // Events are reported with ctx, the loader's context, once the callers are
 // released, so a sync handler does not delay them.
-func (c *Cache[V]) finish(ctx context.Context, key string, r *run[V], v V, err error, cfg callConfig) {
+func (c *Cache[V]) finish(ctx context.Context, key string, r *run[V], v V, err error) {
 	var e entry[V]
 	store := err == nil
 	if store {
-		e = c.newEntry(v, cfg)
+		e = c.newEntry(v, r.cfg)
 	} else {
 		var zero V
 		v = zero
 		if fe, ok := r.failedEager(c.clock.Now()); ok {
 			e, store = fe, true
-		} else if fb, ok := r.fallback(c.clock.Now(), cfg); ok {
+		} else if fb, ok := r.fallback(c.clock.Now(), r.cfg); ok {
 			e, store = fb, true
 		}
 	}

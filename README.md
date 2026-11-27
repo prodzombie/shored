@@ -27,6 +27,7 @@
   - `WithDefaultRunLifetime` -> `WithDefaultLoadLifetime`
 - [x] TTL jitter
 - [ ] Event hooks
+- [ ] Loader-chosen TTL
 - [ ] `Close` that waits for background work
 - [ ] Bounded capacity with eviction
 - [ ] Benchmarks

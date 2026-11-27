@@ -48,7 +48,7 @@ func (t *table[V]) set(key string, e entry[V]) {
 	defer t.mu.Unlock()
 	t.entries[key] = e
 	if r, ok := t.runs[key]; ok {
-		r.superseded = true
+		r.reg.superseded = true
 	}
 }
 
@@ -58,7 +58,7 @@ func (t *table[V]) remove(key string) {
 	defer t.mu.Unlock()
 	delete(t.entries, key)
 	if r, ok := t.runs[key]; ok {
-		r.superseded = true
+		r.reg.superseded = true
 	}
 }
 
@@ -74,7 +74,7 @@ func (t *table[V]) expire(key string) {
 		t.entries[key] = e
 	}
 	if r, ok := t.runs[key]; ok {
-		r.superseded = true
+		r.reg.superseded = true
 	}
 }
 
@@ -103,11 +103,11 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 		return e.value, true, fresh, true
 	}
 	if r, ok := t.runs[key]; ok {
-		r.waiters++
+		r.reg.waiters++
 		return value, false, r, false
 	}
 	fresh.asLoadOver(e, found)
-	fresh.waiters = 1
+	fresh.reg.waiters = 1
 	t.runs[key] = fresh
 	return value, false, fresh, true
 }
@@ -122,8 +122,8 @@ func (t *table[V]) acquire(key string, now time.Time, fresh *run[V]) (value V, h
 func (t *table[V]) leave(key string, r *run[V]) (abandoned bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	r.waiters--
-	if r.waiters == 0 && r.cfg.cancelWhenAbandoned {
+	r.reg.waiters--
+	if r.reg.waiters == 0 && r.cfg.cancelWhenAbandoned {
 		t.unregister(key, r)
 		return true
 	}
@@ -139,8 +139,8 @@ func (t *table[V]) leave(key string, r *run[V]) (abandoned bool) {
 func (t *table[V]) complete(key string, r *run[V], e entry[V], store bool) (stored, background bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	background = r.waiters == 0
-	stored = store && !r.superseded
+	background = r.reg.waiters == 0
+	stored = store && !r.reg.superseded
 	if stored {
 		t.entries[key] = e
 	}
@@ -166,7 +166,7 @@ func (t *table[V]) unregister(key string, r *run[V]) {
 	if t.runs[key] == r {
 		delete(t.runs, key)
 	}
-	r.superseded = true
+	r.reg.superseded = true
 }
 
 // storeWhileRunning stores e only while r is still the run in progress for
@@ -175,7 +175,7 @@ func (t *table[V]) unregister(key string, r *run[V]) {
 func (t *table[V]) storeWhileRunning(key string, r *run[V], e entry[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.runs[key] == r && !r.superseded {
+	if t.runs[key] == r && !r.reg.superseded {
 		t.entries[key] = e
 	}
 }

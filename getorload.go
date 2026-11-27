@@ -51,9 +51,9 @@ type run[V any] struct {
 	stale    entry[V]
 	hasStale bool
 
-	// registration is embedded: r.waiters and r.superseded belong to the
-	// table, and are only touched under its lock.
-	registration
+	// reg belongs to the table, and is only touched under its lock: outside
+	// table.go nothing reads or writes r.reg.
+	reg registration
 
 	// lifetime, if set, ends r when it fires. It is created before the
 	// loader starts and stopped by finish before r is released, so no

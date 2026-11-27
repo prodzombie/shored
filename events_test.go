@@ -150,3 +150,19 @@ func TestSyncEventsMakeGetWaitForItsHandler(t *testing.T) {
 	close(release)
 	receive(t, returned, "Get to return once its Hit handler finished")
 }
+
+func TestPanickingSyncEventHandlerDoesNotBreakGet(t *testing.T) {
+	ctx := context.Background()
+	c := shored.New[int](shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		Hit: func(ctx context.Context, key string) { panic("handler bug") },
+	}))
+
+	if err := c.Set(ctx, "answer", 42); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	v, ok, err := c.Get(ctx, "answer")
+
+	if err != nil || !ok || v != 42 {
+		t.Fatalf("Get: got (%d, %t, %v), want (42, true, <nil>)", v, ok, err)
+	}
+}

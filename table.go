@@ -14,6 +14,20 @@ type table[V any] struct {
 	runs    map[string]*run[V]
 }
 
+// registration is the part of a run the table keeps track of. Unlike the
+// rest of a run, it changes while the run is shared, so it is read and
+// written only by the table's methods, under the table's lock.
+type registration struct {
+	// waiters counts the callers waiting for the run.
+	waiters int
+
+	// superseded is set when the key is written while the run is in
+	// progress, or when the run is unregistered before it finishes. Its
+	// result then goes to its callers but is not stored, so the newer write
+	// is kept.
+	superseded bool
+}
+
 func newTable[V any]() *table[V] {
 	return &table[V]{
 		entries: make(map[string]entry[V]),

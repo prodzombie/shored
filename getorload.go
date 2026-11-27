@@ -51,10 +51,9 @@ type run[V any] struct {
 	stale    entry[V]
 	hasStale bool
 
-	// superseded is set, under the table's lock, when the key is written
-	// while r runs. r's result then goes to its callers but is not stored,
-	// so the newer write is kept.
-	superseded bool
+	// registration is embedded: r.waiters and r.superseded belong to the
+	// table, and are only touched under its lock.
+	registration
 
 	// lifetime, if set, ends r when it fires. It is created before the
 	// loader starts and stopped by finish before r is released, so no
@@ -70,9 +69,6 @@ type run[V any] struct {
 	// whether the last caller to stop waiting cancels it. It is not changed
 	// once r is registered, so it is read without the table's lock.
 	cfg callConfig
-
-	// waiters counts the callers waiting for r, under the table's lock.
-	waiters int
 
 	// eager is set, before r is registered, when a hit started r to refresh
 	// stale, a value that was still fresh.

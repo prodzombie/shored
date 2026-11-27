@@ -36,14 +36,14 @@ func New[V any](opts ...Option) *Cache[V] {
 // Set stores value under key, replacing any previous value.
 func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOption) error {
 	c.table.set(key, c.newEntry(value, c.resolve(opts)))
-	c.emit.notify(c.emit.events.Set, ctx, key)
+	c.emit.set(ctx, key)
 	return nil
 }
 
 // Delete removes the value stored under key. Deleting a missing key does nothing.
 func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 	c.table.remove(key)
-	c.emit.notify(c.emit.events.Delete, ctx, key)
+	c.emit.delete(ctx, key)
 	return nil
 }
 
@@ -51,7 +51,7 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 // as a stale fallback until its max age ends.
 func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 	c.table.expire(key)
-	c.emit.notify(c.emit.events.Expire, ctx, key)
+	c.emit.expire(ctx, key)
 	return nil
 }
 
@@ -60,10 +60,10 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	e, ok := c.table.get(key)
 	if !ok || !e.isFresh(c.clock.Now()) {
-		c.emit.notify(c.emit.events.Miss, ctx, key)
+		c.emit.miss(ctx, key)
 		var zero V
 		return zero, false, nil
 	}
-	c.emit.notify(c.emit.events.Hit, ctx, key)
+	c.emit.hit(ctx, key)
 	return e.value, true, nil
 }

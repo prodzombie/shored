@@ -77,9 +77,10 @@ func WithSyncEvents() Option {
 	return func(cfg *config) { cfg.emit.syncEvents = true }
 }
 
-// emitter calls the event handlers. It knows how a handler is run (on which
-// goroutine, with which context, shielded from its panics) and nothing about
-// the cache: which event to report, and when, is decided by its caller.
+// emitter calls the event handlers. It has one method per thing that can
+// happen to a key, and knows which handler that is for and how a handler is
+// run: on which goroutine, with which context, shielded from its panics.
+// When something happened is decided by its caller.
 type emitter struct {
 	events     Events
 	syncEvents bool
@@ -87,6 +88,41 @@ type emitter struct {
 	// onEventDone, if set, is called after an event handler call has
 	// returned. Only tests set it.
 	onEventDone func()
+}
+
+func (em *emitter) hit(ctx context.Context, key string)     { em.notify(em.events.Hit, ctx, key) }
+func (em *emitter) miss(ctx context.Context, key string)    { em.notify(em.events.Miss, ctx, key) }
+func (em *emitter) set(ctx context.Context, key string)     { em.notify(em.events.Set, ctx, key) }
+func (em *emitter) delete(ctx context.Context, key string)  { em.notify(em.events.Delete, ctx, key) }
+func (em *emitter) expire(ctx context.Context, key string)  { em.notify(em.events.Expire, ctx, key) }
+func (em *emitter) refresh(ctx context.Context, key string) { em.notify(em.events.Refresh, ctx, key) }
+
+func (em *emitter) loadTimeout(ctx context.Context, key string) {
+	em.notify(em.events.LoadTimeout, ctx, key)
+}
+
+func (em *emitter) staleIfError(ctx context.Context, key string) {
+	em.notify(em.events.StaleIfError, ctx, key)
+}
+
+// loadSuccess reports that a loader returned a value. background is true
+// when no caller was waiting for it any more.
+func (em *emitter) loadSuccess(ctx context.Context, key string, background bool) {
+	if background {
+		em.notify(em.events.BackgroundLoadSuccess, ctx, key)
+		return
+	}
+	em.notify(em.events.LoadSuccess, ctx, key)
+}
+
+// loadError reports that a loader failed with err. background is true when
+// no caller was waiting for it any more.
+func (em *emitter) loadError(ctx context.Context, key string, err error, background bool) {
+	if background {
+		em.notifyError(em.events.BackgroundLoadError, ctx, key, err)
+		return
+	}
+	em.notifyError(em.events.LoadError, ctx, key, err)
 }
 
 // notify reports an event about key to handler, if set.

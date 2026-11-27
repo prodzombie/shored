@@ -479,3 +479,27 @@ func TestGetOrLoadReportsRefreshOnlyForHitThatStartsIt(t *testing.T) {
 		t.Fatalf("refresh events of a hit before and a hit past the threshold: got %q, want %q", got, want)
 	}
 }
+
+func TestGetOrLoadReportsNoRefreshForHitDuringRunningRefresh(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c, log, finished := newLoggedCache(shored.WithClock(clock))
+	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
+	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	g := newGate()
+
+	for _, which := range []string{"starting", "during"} {
+		if _, err := c.GetOrLoad(ctx, "answer", g.loader(2, nil), opts...); err != nil {
+			t.Fatalf("GetOrLoad %s the refresh: unexpected error: %v", which, err)
+		}
+	}
+	close(g.release)
+	receive(t, finished, "the refresh to finish")
+
+	if got, want := log.only("Refresh"), []string{"Refresh answer"}; !slices.Equal(got, want) {
+		t.Fatalf("refresh events of a hit starting the refresh and one during it: got %q, want %q", got, want)
+	}
+}

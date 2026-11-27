@@ -75,6 +75,9 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	e, ok := c.table.get(key)
 	if !ok || !e.isFresh(c.clock.Now()) {
+		if c.events.Miss != nil {
+			c.events.Miss(ctx, key)
+		}
 		var zero V
 		return zero, false, nil
 	}

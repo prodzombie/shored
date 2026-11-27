@@ -8,6 +8,9 @@ import "context"
 type Events struct {
 	// Hit is called when Get finds a value.
 	Hit func(ctx context.Context, key string)
+
+	// Miss is called when Get finds no value, or only an expired one.
+	Miss func(ctx context.Context, key string)
 }
 
 // WithEvents makes the cache report what happens to its keys to events.

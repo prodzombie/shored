@@ -69,3 +69,34 @@ func TestGetDoesNotWaitForEventHandlers(t *testing.T) {
 		receive(t, returned, "Get("+key+") to return while its handler is still running")
 	}
 }
+
+type requestIDKey struct{}
+
+func TestEventHandlerGetsCallerValuesButNotItsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), requestIDKey{}, "req-1"))
+	release := make(chan struct{})
+	seen := make(chan context.Context, 1)
+	c := shored.New[int](shored.WithEvents(shored.Events{
+		Hit: func(ctx context.Context, key string) {
+			<-release // look at ctx only once the caller has cancelled it
+			seen <- ctx
+		},
+	}))
+
+	if err := c.Set(ctx, "answer", 42); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	if _, _, err := c.Get(ctx, "answer"); err != nil {
+		t.Fatalf("Get: unexpected error: %v", err)
+	}
+	cancel()
+	close(release)
+
+	got := receive(t, seen, "the Hit event")
+	if id := got.Value(requestIDKey{}); id != "req-1" {
+		t.Errorf("handler ctx value: got %v, want %q", id, "req-1")
+	}
+	if err := got.Err(); err != nil {
+		t.Errorf("handler ctx: got error %v after the caller cancelled, want none", err)
+	}
+}

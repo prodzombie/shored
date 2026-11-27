@@ -4,7 +4,8 @@ import "context"
 
 // Events holds the functions the cache calls when things happen to its keys,
 // for logging and debugging. A nil function is not called. Each one receives
-// the context of the call that caused the event and the key it is about.
+// the values of the context of the call that caused the event, but not its
+// cancellation, and the key the event is about.
 type Events struct {
 	// Hit is called when Get finds a value.
 	Hit func(ctx context.Context, key string)
@@ -20,9 +21,11 @@ func WithEvents(events Events) Option {
 	return func(cfg *config) { cfg.events = events }
 }
 
-// notify starts handler, if set, without waiting for it.
+// notify starts handler, if set, without waiting for it. The handler can run
+// after the caller has returned, so it gets the caller's values but not its
+// cancellation.
 func notify(handler func(context.Context, string), ctx context.Context, key string) {
 	if handler != nil {
-		go handler(ctx, key)
+		go handler(context.WithoutCancel(ctx), key)
 	}
 }

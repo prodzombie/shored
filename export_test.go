@@ -20,5 +20,5 @@ func WithOnFinish(fn func()) Option {
 // WithOnEventDone makes the cache call fn whenever an event handler call has
 // returned.
 func WithOnEventDone(fn func()) Option {
-	return func(cfg *config) { cfg.onEventDone = fn }
+	return func(cfg *config) { cfg.emit.onEventDone = fn }
 }

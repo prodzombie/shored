@@ -10,9 +10,8 @@ type config struct {
 	defaultTTL          time.Duration
 	defaultLoadLifetime time.Duration
 
-	// emitter is embedded, so reporting an event reads as the cache's own:
-	// c.notify(c.events.Hit, ctx, key).
-	emitter
+	// emit reports events to the handlers given to WithEvents.
+	emit emitter
 
 	// rand returns a random number in [0, 1). Tests replace it.
 	rand func() float64

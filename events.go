@@ -67,14 +67,14 @@ type Events struct {
 // the call that caused the event does not wait for it. A function that panics
 // is stopped and its panic discarded.
 func WithEvents(events Events) Option {
-	return func(cfg *config) { cfg.events = events }
+	return func(cfg *config) { cfg.emit.events = events }
 }
 
 // WithSyncEvents makes event handlers run on the goroutine of the call that
 // caused the event, before that call returns, so events of one call arrive in
 // order. A slow handler then slows down that call.
 func WithSyncEvents() Option {
-	return func(cfg *config) { cfg.syncEvents = true }
+	return func(cfg *config) { cfg.emit.syncEvents = true }
 }
 
 // emitter calls the event handlers. It knows how a handler is run (on which

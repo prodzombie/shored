@@ -97,14 +97,14 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 	if hit {
 		// A hit that started a run refreshes the value eagerly: the caller
 		// returns the value it found and does not wait.
-		c.notify(c.events.Hit, ctx, key)
+		c.emit.notify(c.emit.events.Hit, ctx, key)
 		if started {
-			c.notify(c.events.Refresh, ctx, key)
+			c.emit.notify(c.emit.events.Refresh, ctx, key)
 		}
 		return v, nil
 	}
 	// Joining a run is a miss too: there was no value for this caller.
-	c.notify(c.events.Miss, ctx, key)
+	c.emit.notify(c.emit.events.Miss, ctx, key)
 	if !started && c.onJoin != nil {
 		c.onJoin()
 	}
@@ -277,7 +277,7 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callCon
 	case <-r.done:
 		// Each caller applies its own stale-if-error to a failed run.
 		if r.err != nil && r.hasFallback(c.clock.Now(), cfg) {
-			c.notify(c.events.StaleIfError, ctx, key)
+			c.emit.notify(c.emit.events.StaleIfError, ctx, key)
 			return r.stale.value, nil
 		}
 		return r.value, r.err
@@ -286,14 +286,14 @@ func (c *Cache[V]) await(ctx context.Context, key string, r *run[V], cfg callCon
 		return zero, ctx.Err()
 	case <-expired:
 		c.leave(key, r)
-		c.notify(c.events.LoadTimeout, ctx, key)
+		c.emit.notify(c.emit.events.LoadTimeout, ctx, key)
 		// Check again now: the max age may have passed while waiting.
 		e, ok := r.fallback(c.clock.Now(), cfg)
 		if !ok {
 			return zero, ErrLoadTimeout
 		}
 		c.table.storeWhileRunning(key, r, e)
-		c.notify(c.events.StaleIfError, ctx, key)
+		c.emit.notify(c.emit.events.StaleIfError, ctx, key)
 		return e.value, nil
 	}
 }
@@ -329,21 +329,21 @@ func (c *Cache[V]) finish(ctx context.Context, key string, r *run[V], v V, err e
 	}
 	r.release(v, err)
 	if err == nil {
-		success := c.events.LoadSuccess
+		success := c.emit.events.LoadSuccess
 		if background {
-			success = c.events.BackgroundLoadSuccess
+			success = c.emit.events.BackgroundLoadSuccess
 		}
-		c.notify(success, ctx, key)
+		c.emit.notify(success, ctx, key)
 		// A newer write discards the loaded value: it was not set.
 		if stored {
-			c.notify(c.events.Set, ctx, key)
+			c.emit.notify(c.emit.events.Set, ctx, key)
 		}
 	} else {
-		failure := c.events.LoadError
+		failure := c.emit.events.LoadError
 		if background {
-			failure = c.events.BackgroundLoadError
+			failure = c.emit.events.BackgroundLoadError
 		}
-		c.notifyError(failure, ctx, key, err)
+		c.emit.notifyError(failure, ctx, key, err)
 	}
 	if c.onFinish != nil {
 		c.onFinish()

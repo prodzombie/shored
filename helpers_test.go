@@ -131,9 +131,12 @@ func (l *eventLog) only(kinds ...string) []string {
 // every event the load caused: a missing one will never come.
 func newLoggedCache(opts ...shored.Option) (*shored.Cache[int], *eventLog, <-chan struct{}) {
 	log := &eventLog{}
-	c := shored.New[int](append(opts, shored.WithSyncEvents(), shored.WithEvents(log.events()))...)
 	finished := make(chan struct{}, 1)
-	shored.OnFinish(c, func() { finished <- struct{}{} })
+	c := shored.New[int](append(opts,
+		shored.WithSyncEvents(),
+		shored.WithEvents(log.events()),
+		shored.WithOnFinish(func() { finished <- struct{}{} }),
+	)...)
 	return c, log, finished
 }
 

@@ -291,11 +291,14 @@ func TestGetOrLoadReportsHitThatStartsEagerRefresh(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	hits := make(chan string, 1)
-	c := shored.New[int](shored.WithClock(clock), shored.WithEvents(shored.Events{
-		Hit: func(ctx context.Context, key string) { hits <- key },
-	}))
 	finished := make(chan struct{}, 1)
-	shored.OnFinish(c, func() { finished <- struct{}{} })
+	c := shored.New[int](
+		shored.WithClock(clock),
+		shored.WithEvents(shored.Events{
+			Hit: func(ctx context.Context, key string) { hits <- key },
+		}),
+		shored.WithOnFinish(func() { finished <- struct{}{} }),
+	)
 	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)

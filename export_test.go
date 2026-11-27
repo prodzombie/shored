@@ -12,10 +12,10 @@ func SetRand[V any](c *Cache[V], fn func() float64) {
 	c.rand = fn
 }
 
-// OnFinish makes c call fn whenever a loader run has finished, after its
-// result was stored or discarded. It must be called before c is shared.
-func OnFinish[V any](c *Cache[V], fn func()) {
-	c.onFinish = fn
+// WithOnFinish makes the cache call fn whenever a loader run has finished,
+// after its result was stored or discarded.
+func WithOnFinish(fn func()) Option {
+	return func(cfg *config) { cfg.onFinish = fn }
 }
 
 // OnEventDone makes c call fn whenever an event handler call has returned.

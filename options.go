@@ -15,6 +15,10 @@ type config struct {
 	// onJoin, if set, is called when a GetOrLoad call attaches to a loader
 	// run that is already in progress. Only tests set it.
 	onJoin func()
+
+	// onFinish, if set, is called when a loader run has finished, after its
+	// result was stored or discarded. Only tests set it.
+	onFinish func()
 }
 
 // WithClock makes the cache read the time from clock instead of the system clock.

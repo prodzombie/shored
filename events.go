@@ -43,6 +43,11 @@ type Events struct {
 	// waiting for the loader any more when it fails, as with an eager refresh
 	// or once every caller has timed out or left.
 	BackgroundLoadError func(ctx context.Context, key string, err error)
+
+	// Refresh is called when a GetOrLoad hit on a value due for refresh
+	// starts its eager refresh. How the refresh ends is reported by
+	// BackgroundLoadSuccess or BackgroundLoadError.
+	Refresh func(ctx context.Context, key string)
 }
 
 // WithEvents makes the cache report what happens to its keys to events.

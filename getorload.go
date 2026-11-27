@@ -97,6 +97,9 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 		// A hit that started a run refreshes the value eagerly: the caller
 		// returns the value it found and does not wait.
 		c.notify(c.events.Hit, ctx, key)
+		if started {
+			c.notify(c.events.Refresh, ctx, key)
+		}
 		return v, nil
 	}
 	// Joining a run is a miss too: there was no value for this caller.

@@ -16,7 +16,8 @@ type Events struct {
 
 // WithEvents makes the cache report what happens to its keys to events.
 // Each function runs on its own goroutine, so the call that caused the event
-// does not wait for it.
+// does not wait for it. A function that panics is stopped and its panic
+// discarded.
 func WithEvents(events Events) Option {
 	return func(cfg *config) { cfg.events = events }
 }
@@ -24,8 +25,21 @@ func WithEvents(events Events) Option {
 // notify starts handler, if set, without waiting for it. The handler can run
 // after the caller has returned, so it gets the caller's values but not its
 // cancellation.
-func notify(handler func(context.Context, string), ctx context.Context, key string) {
-	if handler != nil {
-		go handler(context.WithoutCancel(ctx), key)
+func (c *Cache[V]) notify(handler func(context.Context, string), ctx context.Context, key string) {
+	if handler == nil {
+		return
 	}
+	go func() {
+		callSafely(handler, context.WithoutCancel(ctx), key)
+		if c.onEventDone != nil {
+			c.onEventDone()
+		}
+	}()
+}
+
+// callSafely calls handler and swallows its panic: a bug in a handler must not
+// crash the program, which an unrecovered panic on any goroutine does.
+func callSafely(handler func(context.Context, string), ctx context.Context, key string) {
+	defer func() { _ = recover() }()
+	handler(ctx, key)
 }

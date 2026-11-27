@@ -33,6 +33,10 @@ type Cache[V any] struct {
 	// onFinish, if set, is called when a loader run has finished, after its
 	// result was stored or discarded. Only tests set it.
 	onFinish func()
+
+	// onEventDone, if set, is called after an event handler call has
+	// returned. Only tests set it.
+	onEventDone func()
 }
 
 // New returns an empty cache.
@@ -75,10 +79,10 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	e, ok := c.table.get(key)
 	if !ok || !e.isFresh(c.clock.Now()) {
-		notify(c.events.Miss, ctx, key)
+		c.notify(c.events.Miss, ctx, key)
 		var zero V
 		return zero, false, nil
 	}
-	notify(c.events.Hit, ctx, key)
+	c.notify(c.events.Hit, ctx, key)
 	return e.value, true, nil
 }

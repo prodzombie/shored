@@ -17,3 +17,9 @@ func SetRand[V any](c *Cache[V], fn func() float64) {
 func OnFinish[V any](c *Cache[V], fn func()) {
 	c.onFinish = fn
 }
+
+// OnEventDone makes c call fn whenever an event handler call has returned.
+// It must be called before c is shared.
+func OnEventDone[V any](c *Cache[V], fn func()) {
+	c.onEventDone = fn
+}

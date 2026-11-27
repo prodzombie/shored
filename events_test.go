@@ -100,3 +100,21 @@ func TestEventHandlerGetsCallerValuesButNotItsCancellation(t *testing.T) {
 		t.Errorf("handler ctx: got error %v after the caller cancelled, want none", err)
 	}
 }
+
+func TestPanickingEventHandlerDoesNotCrash(t *testing.T) {
+	ctx := context.Background()
+	c := shored.New[int](shored.WithEvents(shored.Events{
+		Hit: func(ctx context.Context, key string) { panic("handler bug") },
+	}))
+	done := make(chan struct{})
+	shored.OnEventDone(c, func() { close(done) })
+
+	if err := c.Set(ctx, "answer", 42); err != nil {
+		t.Fatalf("Set: unexpected error: %v", err)
+	}
+	if _, _, err := c.Get(ctx, "answer"); err != nil {
+		t.Fatalf("Get: unexpected error: %v", err)
+	}
+
+	receive(t, done, "the panicking Hit handler to be dealt with")
+}

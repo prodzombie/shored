@@ -67,6 +67,7 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOpt
 // Delete removes the value stored under key. Deleting a missing key does nothing.
 func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 	c.table.remove(key)
+	c.notify(c.events.Delete, ctx, key)
 	return nil
 }
 

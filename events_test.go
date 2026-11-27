@@ -203,3 +203,19 @@ func TestSetReportsSet(t *testing.T) {
 		t.Fatalf("Set event: got key %q, want %q", key, "answer")
 	}
 }
+
+func TestDeleteReportsDeleteEvenForMissingKey(t *testing.T) {
+	ctx := context.Background()
+	deletes := make(chan string, 1)
+	c := shored.New[int](shored.WithEvents(shored.Events{
+		Delete: func(ctx context.Context, key string) { deletes <- key },
+	}))
+
+	if err := c.Delete(ctx, "missing"); err != nil {
+		t.Fatalf("Delete: unexpected error: %v", err)
+	}
+
+	if key := receive(t, deletes, "the Delete event"); key != "missing" {
+		t.Fatalf("Delete event: got key %q, want %q", key, "missing")
+	}
+}

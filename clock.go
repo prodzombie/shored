@@ -5,6 +5,10 @@ import "time"
 // Clock tells the cache the current time and measures durations with timers.
 type Clock interface {
 	Now() time.Time
+
+	// NewTimer returns a timer that fires once d has elapsed. Like
+	// time.NewTimer, it fires at once when d is zero or negative: the cache
+	// relies on this to expire negative timeouts and lifetimes.
 	NewTimer(d time.Duration) Timer
 }
 

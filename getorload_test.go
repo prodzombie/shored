@@ -110,9 +110,10 @@ func TestGetOrLoadReturnsCachedValueWithoutCallingLoader(t *testing.T) {
 
 func TestConcurrentMissesShareOneLoaderRun(t *testing.T) {
 	ctx := context.Background()
-	c := shored.New[int]()
 	joined := make(chan struct{}, 1)
-	shored.OnJoin(c, func() { joined <- struct{}{} })
+	c := shored.New[int](
+		shored.WithOnJoin(func() { joined <- struct{}{} }),
+	)
 
 	var calls atomic.Int32
 	started := make(chan struct{})
@@ -741,9 +742,11 @@ func TestSetDuringRunIsNotOverwrittenByFallbackAfterFallback(t *testing.T) {
 func TestJoinerWithoutStaleIfErrorGetsLoaderError(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	c := shored.New[int](shored.WithClock(clock))
 	joined := make(chan struct{}, 1)
-	shored.OnJoin(c, func() { joined <- struct{}{} })
+	c := shored.New[int](
+		shored.WithClock(clock),
+		shored.WithOnJoin(func() { joined <- struct{}{} }),
+	)
 	ttl := time.Minute
 	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
 
@@ -771,9 +774,11 @@ func TestJoinerWithoutStaleIfErrorGetsLoaderError(t *testing.T) {
 func TestJoinerWithStaleIfErrorGetsFallback(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	c := shored.New[int](shored.WithClock(clock))
 	joined := make(chan struct{}, 1)
-	shored.OnJoin(c, func() { joined <- struct{}{} })
+	c := shored.New[int](
+		shored.WithClock(clock),
+		shored.WithOnJoin(func() { joined <- struct{}{} }),
+	)
 	ttl := time.Minute
 	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
 	g := newGate()
@@ -947,9 +952,11 @@ func TestLateResultOfRunPastLifetimeIsDiscarded(t *testing.T) {
 func TestStuckRunFinishingLateKeepsNewerRunRegistered(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	c := shored.New[int](shored.WithClock(clock))
 	joined := make(chan struct{}, 1)
-	shored.OnJoin(c, func() { joined <- struct{}{} })
+	c := shored.New[int](
+		shored.WithClock(clock),
+		shored.WithOnJoin(func() { joined <- struct{}{} }),
+	)
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
 	lifetime := time.Minute
@@ -1176,9 +1183,11 @@ func TestLoaderIsCancelledWhenOnlyCallerTimesOutWithCancelWhenAbandoned(t *testi
 func TestLoaderIsCancelledOnlyWhenLastCallerLeaves(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	c := shored.New[int](shored.WithClock(clock))
 	joined := make(chan struct{}, 1)
-	shored.OnJoin(c, func() { joined <- struct{}{} })
+	c := shored.New[int](
+		shored.WithClock(clock),
+		shored.WithOnJoin(func() { joined <- struct{}{} }),
+	)
 	starterTimeout := 100 * time.Millisecond
 	joinerTimeout := 200 * time.Millisecond
 	release := make(chan struct{})
@@ -1391,9 +1400,12 @@ func TestMissAfterExpiryJoinsRunningEagerRefresh(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	// No load lifetime, so the refresh outlives the value's expiry.
-	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultLoadLifetime(0))
 	joined := make(chan struct{}, 1)
-	shored.OnJoin(c, func() { joined <- struct{}{} })
+	c := shored.New[int](
+		shored.WithClock(clock),
+		shored.WithDefaultLoadLifetime(0),
+		shored.WithOnJoin(func() { joined <- struct{}{} }),
+	)
 	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}
 	if err := c.Set(ctx, "answer", 1, opts...); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
@@ -1509,9 +1521,12 @@ func TestEagerRefreshCompletesWhenJoinedCallerLeavesWithCancelWhenAbandoned(t *t
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	// No load lifetime, so the refresh outlives the value's expiry.
-	c := shored.New[int](shored.WithClock(clock), shored.WithDefaultLoadLifetime(0))
 	joined := make(chan struct{}, 1)
-	shored.OnJoin(c, func() { joined <- struct{}{} })
+	c := shored.New[int](
+		shored.WithClock(clock),
+		shored.WithDefaultLoadLifetime(0),
+		shored.WithOnJoin(func() { joined <- struct{}{} }),
+	)
 	finished := make(chan struct{}, 1)
 	shored.OnFinish(c, func() { finished <- struct{}{} })
 	opts := []shored.CallOption{shored.WithTTL(10 * time.Minute), shored.WithRefreshAfter(0.8)}

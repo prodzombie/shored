@@ -54,6 +54,7 @@ func New[V any](opts ...Option) *Cache[V] {
 		events:              cfg.events,
 		syncEvents:          cfg.syncEvents,
 		rand:                rand.Float64,
+		onJoin:              cfg.onJoin,
 	}
 }
 

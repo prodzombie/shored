@@ -11,6 +11,10 @@ type config struct {
 	defaultLoadLifetime time.Duration
 	events              Events
 	syncEvents          bool
+
+	// onJoin, if set, is called when a GetOrLoad call attaches to a loader
+	// run that is already in progress. Only tests set it.
+	onJoin func()
 }
 
 // WithClock makes the cache read the time from clock instead of the system clock.

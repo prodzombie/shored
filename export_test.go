@@ -1,9 +1,9 @@
 package shored
 
-// OnJoin makes c call fn whenever a GetOrLoad call attaches to a loader run
-// that another call already started. It must be called before c is shared.
-func OnJoin[V any](c *Cache[V], fn func()) {
-	c.onJoin = fn
+// WithOnJoin makes the cache call fn whenever a GetOrLoad call attaches to a
+// loader run that another call already started.
+func WithOnJoin(fn func()) Option {
+	return func(cfg *config) { cfg.onJoin = fn }
 }
 
 // SetRand makes c draw its random numbers in [0, 1) from fn. It must be

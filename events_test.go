@@ -263,11 +263,13 @@ func TestGetOrLoadReportsHit(t *testing.T) {
 func TestGetOrLoadReportsMissForStarterAndJoiner(t *testing.T) {
 	ctx := context.Background()
 	misses := make(chan string, 2)
-	c := shored.New[int](shored.WithEvents(shored.Events{
-		Miss: func(ctx context.Context, key string) { misses <- key },
-	}))
 	joined := make(chan struct{}, 1)
-	shored.OnJoin(c, func() { joined <- struct{}{} })
+	c := shored.New[int](
+		shored.WithEvents(shored.Events{
+			Miss: func(ctx context.Context, key string) { misses <- key },
+		}),
+		shored.WithOnJoin(func() { joined <- struct{}{} }),
+	)
 	g := newGate()
 
 	starter := getOrLoadAsync(ctx, c, "answer", g.loader(7, nil))
@@ -544,9 +546,11 @@ func TestGetOrLoadReportsLoadTimeoutWithOrWithoutFallback(t *testing.T) {
 func TestGetOrLoadReportsStaleIfErrorForEachCallerServedStale(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	c, log, _ := newLoggedCache(shored.WithClock(clock))
 	joined := make(chan struct{}, 1)
-	shored.OnJoin(c, func() { joined <- struct{}{} })
+	c, log, _ := newLoggedCache(
+		shored.WithClock(clock),
+		shored.WithOnJoin(func() { joined <- struct{}{} }),
+	)
 	staleIfError := shored.WithStaleIfError(time.Hour, 30*time.Second)
 	ttl := time.Minute
 	if err := c.Set(ctx, "answer", 42, shored.WithTTL(ttl), staleIfError); err != nil {

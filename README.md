@@ -26,7 +26,7 @@
   - `WithRunLifetime` -> `WithLoadLifetime`
   - `WithDefaultRunLifetime` -> `WithDefaultLoadLifetime`
 - [x] TTL jitter
-- [ ] Event hooks
+- [x] Event hooks
 - [ ] Loader-chosen TTL
 - [ ] `Close` that waits for background work
 - [ ] Bounded capacity with eviction
@@ -34,3 +34,4 @@
 - [ ] Distributed second level (L2)
 - [ ] Probabilistic early refresh
 - [ ] Cache-wide default TTL jitter
+- [ ] Report the end of a load's lifetime in events

@@ -18,6 +18,9 @@ type Events struct {
 
 	// Delete is called for every call to Delete, even when key has no value.
 	Delete func(ctx context.Context, key string)
+
+	// Expire is called for every call to Expire, even when key has no value.
+	Expire func(ctx context.Context, key string)
 }
 
 // WithEvents makes the cache report what happens to its keys to events.

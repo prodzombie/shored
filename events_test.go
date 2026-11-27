@@ -219,3 +219,19 @@ func TestDeleteReportsDeleteEvenForMissingKey(t *testing.T) {
 		t.Fatalf("Delete event: got key %q, want %q", key, "missing")
 	}
 }
+
+func TestExpireReportsExpireEvenForMissingKey(t *testing.T) {
+	ctx := context.Background()
+	expires := make(chan string, 1)
+	c := shored.New[int](shored.WithEvents(shored.Events{
+		Expire: func(ctx context.Context, key string) { expires <- key },
+	}))
+
+	if err := c.Expire(ctx, "missing"); err != nil {
+		t.Fatalf("Expire: unexpected error: %v", err)
+	}
+
+	if key := receive(t, expires, "the Expire event"); key != "missing" {
+		t.Fatalf("Expire event: got key %q, want %q", key, "missing")
+	}
+}

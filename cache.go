@@ -75,6 +75,7 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 // as a stale fallback until its max age ends.
 func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 	c.table.expire(key)
+	c.notify(c.events.Expire, ctx, key)
 	return nil
 }
 

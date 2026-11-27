@@ -33,6 +33,11 @@ type Events struct {
 	// is waiting for the loader any more when it returns a value, as with an
 	// eager refresh or once every caller has timed out or left.
 	BackgroundLoadSuccess func(ctx context.Context, key string)
+
+	// LoadError is called with err when a loader started by GetOrLoad fails:
+	// it returns an error, panics or exits without returning. It receives the
+	// values of the context of the call that started the loader.
+	LoadError func(ctx context.Context, key string, err error)
 }
 
 // WithEvents makes the cache report what happens to its keys to events.
@@ -50,30 +55,45 @@ func WithSyncEvents() Option {
 	return func(cfg *config) { cfg.syncEvents = true }
 }
 
-// notify starts handler, if set, without waiting for it. The handler can run
-// after the caller has returned, so it gets the caller's values but not its
-// cancellation.
+// notify reports an event about key to handler, if set.
 func (c *Cache[V]) notify(handler func(context.Context, string), ctx context.Context, key string) {
 	if handler == nil {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
+	c.dispatch(func() { handler(ctx, key) })
+}
+
+// notifyError reports an event about key and err to handler, if set.
+func (c *Cache[V]) notifyError(handler func(context.Context, string, error), ctx context.Context, key string, err error) {
+	if handler == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	c.dispatch(func() { handler(ctx, key, err) })
+}
+
+// dispatch runs call, a handler bound to its arguments, on its own goroutine,
+// or on the caller's under WithSyncEvents. The handler can run after the
+// caller has returned, which is why it gets the caller's values but not its
+// cancellation.
+func (c *Cache[V]) dispatch(call func()) {
 	if c.syncEvents {
-		callSafely(handler, ctx, key)
+		callSafely(call)
 		return
 	}
 	go func() {
-		callSafely(handler, ctx, key)
+		callSafely(call)
 		if c.onEventDone != nil {
 			c.onEventDone()
 		}
 	}()
 }
 
-// callSafely calls handler and swallows its panic: a bug in a handler must not
+// callSafely runs call and swallows its panic: a bug in a handler must not
 // break the call that caused the event, nor crash the program, which an
 // unrecovered panic on any goroutine does.
-func callSafely(handler func(context.Context, string), ctx context.Context, key string) {
+func callSafely(call func()) {
 	defer func() { _ = recover() }()
-	handler(ctx, key)
+	call()
 }

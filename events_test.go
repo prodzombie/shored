@@ -2,6 +2,7 @@ package shored_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -446,5 +447,28 @@ func TestGetOrLoadReportsEagerRefreshAsBackgroundLoadSuccess(t *testing.T) {
 	case key := <-successes:
 		t.Fatalf("got LoadSuccess event for %q, an eager refresh nobody waited for", key)
 	default:
+	}
+}
+
+// loadFailure is what a LoadError or BackgroundLoadError handler received.
+type loadFailure struct {
+	key string
+	err error
+}
+
+func TestGetOrLoadReportsLoadErrorWithItsError(t *testing.T) {
+	ctx := context.Background()
+	failures := make(chan loadFailure, 1)
+	c := shored.New[int](shored.WithEvents(shored.Events{
+		LoadError: func(ctx context.Context, key string, err error) { failures <- loadFailure{key, err} },
+	}))
+
+	if _, err := c.GetOrLoad(ctx, "answer", failingLoader); !errors.Is(err, errDatabaseDown) {
+		t.Fatalf("GetOrLoad: got error %v, want %v", err, errDatabaseDown)
+	}
+
+	got := receive(t, failures, "the LoadError event")
+	if got.key != "answer" || !errors.Is(got.err, errDatabaseDown) {
+		t.Fatalf("LoadError: got (%q, %v), want (%q, %v)", got.key, got.err, "answer", errDatabaseDown)
 	}
 }

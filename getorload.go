@@ -219,6 +219,18 @@ func (r *run[V]) failedEager(now time.Time) (entry[V], bool) {
 	return e, true
 }
 
+// failureEntry returns the entry to store when r fails at time now, and
+// reports whether there is one. An eager refresh keeps the value it was
+// refreshing; any other run stores the stale fallback its starting caller
+// asked for. Every way a run can fail goes through here, so they all store
+// the same thing.
+func (r *run[V]) failureEntry(now time.Time) (entry[V], bool) {
+	if e, ok := r.failedEager(now); ok {
+		return e, true
+	}
+	return r.fallback(now, r.cfg)
+}
+
 // timeout returns how long a caller waits for r under cfg: zero for no limit,
 // negative for a limit that has already expired. A zero timeout or fallback
 // delay is unset. The fallback delay applies only when there is a fallback
@@ -299,11 +311,7 @@ func (c *Cache[V]) finish(ctx context.Context, key string, r *run[V], v V, err e
 	} else {
 		var zero V
 		v = zero
-		if fe, ok := r.failedEager(c.clock.Now()); ok {
-			e, store = fe, true
-		} else if fb, ok := r.fallback(c.clock.Now(), r.cfg); ok {
-			e, store = fb, true
-		}
+		e, store = r.failureEntry(c.clock.Now())
 	}
 	stored, background := c.table.complete(key, r, e, store)
 	if r.lifetime != nil {

@@ -224,3 +224,17 @@ func TestTTLJitterKeepsFullTTLWhenDrawIsZero(t *testing.T) {
 		t.Fatalf("Get after %v: got hit with value %d, want miss", ttl, v)
 	}
 }
+
+func TestSetWithoutOptionsDoesNotAllocate(t *testing.T) {
+	ctx := context.Background()
+	c := shored.New[int]()
+	c.Set(ctx, "answer", 42)
+
+	allocs := testing.AllocsPerRun(100, func() {
+		c.Set(ctx, "answer", 42)
+	})
+
+	if allocs != 0 {
+		t.Fatalf("Set without options: got %v allocations, want 0", allocs)
+	}
+}

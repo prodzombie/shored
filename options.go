@@ -126,7 +126,13 @@ func WithStaleIfError(maxAge, retryAfter time.Duration) CallOption {
 
 // resolve applies opts on top of the cache's defaults.
 func (c *Cache[V]) resolve(opts []CallOption) callConfig {
-	cfg := callConfig{ttl: c.defaultTTL, loadLifetime: c.defaultLoadLifetime}
+	defaults := callConfig{ttl: c.defaultTTL, loadLifetime: c.defaultLoadLifetime}
+	// Applying options moves cfg to the heap, since its address is passed to
+	// them: without options, the defaults are returned as they are.
+	if len(opts) == 0 {
+		return defaults
+	}
+	cfg := defaults
 	for _, opt := range opts {
 		opt(&cfg)
 	}

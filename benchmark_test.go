@@ -115,3 +115,21 @@ func BenchmarkGetOrLoadHitParallel(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkSetStoredParallel(b *testing.B) {
+	ctx := context.Background()
+	c, keys := newBenchCache()
+	b.ReportAllocs()
+
+	b.RunParallel(func(pb *testing.PB) {
+		i := 0
+		for pb.Next() {
+			key := i & (benchKeyCount - 1)
+			if err := c.Set(ctx, keys[key], key); err != nil {
+				b.Errorf("Set %q: unexpected error: %v", keys[key], err)
+				return
+			}
+			i++
+		}
+	})
+}

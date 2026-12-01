@@ -59,6 +59,23 @@ func BenchmarkGetOrLoadHit(b *testing.B) {
 	}
 }
 
+// BenchmarkSetStored replaces values that are already stored, so the cache
+// does not grow while it is measured.
+func BenchmarkSetStored(b *testing.B) {
+	ctx := context.Background()
+	c, keys := newBenchCache()
+	b.ReportAllocs()
+
+	i := 0
+	for b.Loop() {
+		key := i & (benchKeyCount - 1)
+		if err := c.Set(ctx, keys[key], key); err != nil {
+			b.Fatalf("Set %q: unexpected error: %v", keys[key], err)
+		}
+		i++
+	}
+}
+
 func BenchmarkGetHitParallel(b *testing.B) {
 	ctx := context.Background()
 	c, keys := newBenchCache()

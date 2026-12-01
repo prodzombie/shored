@@ -42,6 +42,20 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 	return e, ok
 }
 
+// hit returns the value for key if it is fresh at now and not due for an
+// eager refresh: GetOrLoad can then return it without starting or joining a
+// run.
+func (t *table[V]) hit(key string, now time.Time) (V, bool) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	e, ok := t.entries[key]
+	if !ok || !e.isFresh(now) || e.isDue(now) {
+		var zero V
+		return zero, false
+	}
+	return e.value, true
+}
+
 // set stores e for key, superseding any run in progress for key.
 func (t *table[V]) set(key string, e entry[V]) {
 	t.mu.Lock()

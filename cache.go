@@ -86,6 +86,13 @@ type Loader[V any] func(ctx context.Context) (V, error)
 // and which stale fallback is stored when the loader fails. Each caller
 // applies its own timeouts and stale-if-error to what it returns.
 func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], opts ...CallOption) (V, error) {
+	// A hit that starts nothing needs no run: it is checked first, so it does
+	// not pay for preparing one. Anything else goes through acquire, which
+	// checks again under the lock.
+	if v, ok := c.table.hit(key, c.clock.Now()); ok {
+		c.emit.hit(ctx, key)
+		return v, nil
+	}
 	cfg := c.resolve(opts)
 
 	fresh, loaderCtx := newRun[V](ctx, key, cfg)

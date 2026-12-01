@@ -1694,3 +1694,18 @@ func TestSetDuringEagerRefreshIsNotOverwrittenByIt(t *testing.T) {
 		t.Fatalf("Get after the refresh: got (%d, %t), want the newer Set's (5, true)", v, ok)
 	}
 }
+
+func TestGetOrLoadHitDoesNotAllocate(t *testing.T) {
+	ctx := context.Background()
+	c := shored.New[int]()
+	c.Set(ctx, "answer", 42)
+	loader := func(context.Context) (int, error) { return 0, nil }
+
+	allocs := testing.AllocsPerRun(100, func() {
+		c.GetOrLoad(ctx, "answer", loader)
+	})
+
+	if allocs != 0 {
+		t.Fatalf("GetOrLoad hit: got %v allocations, want 0", allocs)
+	}
+}

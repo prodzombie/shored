@@ -13,16 +13,22 @@ import (
 // the next key is picked with a mask instead of a division.
 const benchKeyCount = 1 << 14
 
-func BenchmarkGetHit(b *testing.B) {
-	ctx := context.Background()
-	// The values stay fresh for an hour, so however long the benchmark runs
-	// it keeps measuring hits.
+// newBenchCache returns a cache holding a value for each of the keys it
+// returns. The values stay fresh for an hour, so however long a benchmark runs
+// it keeps measuring hits.
+func newBenchCache() (*shored.Cache[int], []string) {
 	c := shored.New[int](shored.WithDefaultTTL(time.Hour))
 	keys := make([]string, benchKeyCount)
 	for i := range keys {
 		keys[i] = fmt.Sprintf("key-%d", i)
-		c.Set(ctx, keys[i], i)
+		c.Set(context.Background(), keys[i], i)
 	}
+	return c, keys
+}
+
+func BenchmarkGetHit(b *testing.B) {
+	ctx := context.Background()
+	c, keys := newBenchCache()
 	b.ReportAllocs()
 
 	// The keys were built above, before the loop: b.Loop times only its body.
@@ -33,4 +39,25 @@ func BenchmarkGetHit(b *testing.B) {
 		}
 		i++
 	}
+}
+
+func BenchmarkGetHitParallel(b *testing.B) {
+	ctx := context.Background()
+	c, keys := newBenchCache()
+	b.ReportAllocs()
+
+	// RunParallel starts GOMAXPROCS goroutines and shares b.N iterations among
+	// them, so ns/op is wall time divided by the total: it drops as cores are
+	// added, until they contend.
+	b.RunParallel(func(pb *testing.PB) {
+		i := 0
+		for pb.Next() {
+			if _, ok, _ := c.Get(ctx, keys[i&(benchKeyCount-1)]); !ok {
+				// Fatalf may only be called from the benchmark's own goroutine.
+				b.Errorf("Get %q: got a miss, want a hit", keys[i&(benchKeyCount-1)])
+				return
+			}
+			i++
+		}
+	})
 }

@@ -79,3 +79,22 @@ func BenchmarkGetHitParallel(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkGetOrLoadHitParallel(b *testing.B) {
+	ctx := context.Background()
+	c, keys := newBenchCache()
+	loader := func(context.Context) (int, error) { return -1, nil }
+	b.ReportAllocs()
+
+	b.RunParallel(func(pb *testing.PB) {
+		i := 0
+		for pb.Next() {
+			key := i & (benchKeyCount - 1)
+			if v, err := c.GetOrLoad(ctx, keys[key], loader); err != nil || v != key {
+				b.Errorf("GetOrLoad %q: got (%d, %v), want the stored (%d, nil)", keys[key], v, err, key)
+				return
+			}
+			i++
+		}
+	})
+}

@@ -38,8 +38,7 @@ func newTable[V any]() *table[V] {
 func (t *table[V]) get(key string) (entry[V], bool) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	e, ok := t.entries[key]
-	return e, ok
+	return t.lookup(key)
 }
 
 // hit returns the value for key if it is fresh at now and not due for an
@@ -48,7 +47,7 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 func (t *table[V]) hit(key string, now time.Time) (V, bool) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	e, ok := t.entries[key]
+	e, ok := t.lookup(key)
 	if !ok || !e.isFresh(now) || e.isDue(now) {
 		var zero V
 		return zero, false
@@ -108,7 +107,7 @@ func (t *table[V]) acquire(now time.Time, fresh *run[V]) (value V, hit bool, r *
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	key := fresh.key
-	e, found := t.entries[key]
+	e, found := t.lookup(key)
 	if found && e.isFresh(now) {
 		if _, running := t.runs[key]; running || !e.isDue(now) {
 			return e.value, true, nil, false
@@ -193,6 +192,15 @@ func (t *table[V]) storeWhileRunning(r *run[V], e entry[V]) {
 	if t.runs[r.key] == r && !r.reg.superseded {
 		t.store(r.key, e)
 	}
+}
+
+// lookup returns the entry for key on behalf of a caller reading it. Every
+// read by Get or GetOrLoad goes through it, so there is one place that sees
+// each key being used. expire does not: changing a value is not using it.
+// The caller must hold the lock, for reading at least.
+func (t *table[V]) lookup(key string) (entry[V], bool) {
+	e, ok := t.entries[key]
+	return e, ok
 }
 
 // store inserts or replaces the entry for key. Every write of a new value

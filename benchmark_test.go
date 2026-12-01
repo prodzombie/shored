@@ -41,6 +41,24 @@ func BenchmarkGetHit(b *testing.B) {
 	}
 }
 
+func BenchmarkGetOrLoadHit(b *testing.B) {
+	ctx := context.Background()
+	c, keys := newBenchCache()
+	// A hit never calls the loader. If it is called anyway, its -1 is caught
+	// below, since every stored value is non-negative.
+	loader := func(context.Context) (int, error) { return -1, nil }
+	b.ReportAllocs()
+
+	i := 0
+	for b.Loop() {
+		key := i & (benchKeyCount - 1)
+		if v, err := c.GetOrLoad(ctx, keys[key], loader); err != nil || v != key {
+			b.Fatalf("GetOrLoad %q: got (%d, %v), want the stored (%d, nil)", keys[key], v, err, key)
+		}
+		i++
+	}
+}
+
 func BenchmarkGetHitParallel(b *testing.B) {
 	ctx := context.Background()
 	c, keys := newBenchCache()

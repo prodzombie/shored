@@ -60,7 +60,7 @@ func (t *table[V]) hit(key string, now time.Time) (V, bool) {
 func (t *table[V]) set(key string, e entry[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.entries[key] = e
+	t.store(key, e)
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
 	}
@@ -157,7 +157,7 @@ func (t *table[V]) complete(r *run[V], e entry[V], store bool) (stored, backgrou
 	background = r.reg.waiters == 0
 	stored = store && !r.reg.superseded
 	if stored {
-		t.entries[r.key] = e
+		t.store(r.key, e)
 	}
 	// A run that was abandoned may finish after a newer run started for the
 	// same key: only remove the registration if it is still r's.
@@ -191,6 +191,14 @@ func (t *table[V]) storeWhileRunning(r *run[V], e entry[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.runs[r.key] == r && !r.reg.superseded {
-		t.entries[r.key] = e
+		t.store(r.key, e)
 	}
+}
+
+// store inserts or replaces the entry for key. Every write of a new value
+// goes through it, so there is one place that sees each key being added.
+// expire does not: it only changes when an existing value expires.
+// The caller must hold the lock.
+func (t *table[V]) store(key string, e entry[V]) {
+	t.entries[key] = e
 }

@@ -27,10 +27,13 @@
   - `WithDefaultRunLifetime` -> `WithDefaultLoadLifetime`
 - [x] TTL jitter
 - [x] Event hooks
-- [ ] Bounded capacity with eviction
-- [ ] Benchmarks
+- [ ] Unify loader completion and lifetime expiration with a channel-based run coordinator
+- [ ] Report the end of a load's lifetime in events
 - [ ] `Close` that waits for background work
+- [ ] Establish baseline benchmarks for cache reads, writes and concurrent loads
+- [ ] Bounded capacity with eviction and frequency-based admission (TinyLFU)
+- [ ] Evaluate buffered access recording and asynchronous eviction-policy maintenance
+- [ ] Benchmark synchronous versus asynchronous eviction-policy maintenance
 - [ ] Distributed second level (L2)
 - [ ] Probabilistic early refresh
 - [ ] Cache-wide default TTL jitter
-- [ ] Report the end of a load's lifetime in events

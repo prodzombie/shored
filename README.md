@@ -31,6 +31,11 @@
 - [ ] Report the end of a load's lifetime in events
 - [ ] `Close` that waits for background work
 - [ ] Establish baseline benchmarks for cache reads, writes and concurrent loads
+- [ ] Evaluate Go concurrency patterns
+  - Semaphore — bound concurrent loads across keys.
+  - Fan-in and batching — aggregate access events for policy updates.
+  - Structured concurrency — manage background goroutine lifecycles.
+  - Lock sharding — reduce contention across independent keys.
 - [ ] Bounded capacity with eviction and frequency-based admission (TinyLFU)
 - [ ] Evaluate buffered access recording and asynchronous eviction-policy maintenance
 - [ ] Benchmark synchronous versus asynchronous eviction-policy maintenance

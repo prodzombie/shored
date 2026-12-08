@@ -20,8 +20,14 @@ func (c *Cache[V]) start(ctx context.Context, r *run[V], loader Loader[V]) {
 
 	// A negative lifetime has already expired: its timer fires at once.
 	lifetime := c.clock.NewTimer(r.cfg.loadLifetime)
-	completed := make(chan loadResult[V])
+	completed := c.startLoader(ctx, r, loader)
 	go c.coordinate(ctx, r, completed, lifetime)
+}
+
+// startLoader launches the loader and returns the channel that offers its
+// result to the coordinator.
+func (c *Cache[V]) startLoader(ctx context.Context, r *run[V], loader Loader[V]) <-chan loadResult[V] {
+	completed := make(chan loadResult[V])
 	go execute(ctx, r, loader, func(result loadResult[V]) {
 		select {
 		case completed <- result:
@@ -31,6 +37,7 @@ func (c *Cache[V]) start(ctx context.Context, r *run[V], loader Loader[V]) {
 			c.reportCompletion(ctx, r, result.err, false, c.table.isBackground(r))
 		}
 	})
+	return completed
 }
 
 // coordinate selects the outcome that determines both the cache update and

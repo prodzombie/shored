@@ -11,6 +11,44 @@ type readyLifetime struct{ expired <-chan time.Time }
 func (t readyLifetime) C() <-chan time.Time { return t.expired }
 func (t readyLifetime) Stop()               {}
 
+func TestStartLoaderReturnsChannelBeforeLoaderCompletes(t *testing.T) {
+	c := New[int]()
+	r, ctx := newRun[int](context.Background(), "answer", c.resolve(nil))
+	release := make(chan struct{})
+	started := make(chan struct{})
+	launched := make(chan (<-chan loadResult[int]), 1)
+	go func() {
+		launched <- c.startLoader(ctx, r, func(context.Context) (int, error) {
+			close(started)
+			<-release
+			return 42, nil
+		})
+	}()
+
+	var completed <-chan loadResult[int]
+	select {
+	case completed = <-launched:
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("startLoader did not return while the loader was blocked")
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("startLoader did not launch the loader")
+	}
+	close(release)
+	select {
+	case got := <-completed:
+		if got.value != 42 || got.err != nil {
+			t.Errorf("loader completion = (%d, %v), want (42, nil)", got.value, got.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the loader did not send its result")
+	}
+}
+
 func TestSharedLoadWithCompletionAndExpirationReady(t *testing.T) {
 	ctx := context.Background()
 	joined := make(chan struct{})

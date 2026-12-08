@@ -2,39 +2,23 @@ package shored
 
 import (
 	"context"
-	"sync"
 	"time"
 )
 
-// result is what a run gives the callers waiting for it. It is written once:
-// value and err are written before done is closed and only read after, so
-// they need no lock.
-type result[V any] struct {
-	done  chan struct{}
+// loadResult is either the loader's response or the run's timeout result.
+type loadResult[V any] struct {
 	value V
 	err   error
-
-	// released guards closing done: both the loader finishing and the run's
-	// lifetime ending try to release the result, and only the first one
-	// counts.
-	released sync.Once
-}
-
-// release records the value and error every waiting caller receives, and
-// wakes them. Only the first call has an effect.
-func (r *result[V]) release(v V, err error) {
-	r.released.Do(func() {
-		r.value, r.err = v, err
-		close(r.done)
-	})
 }
 
 // run is one loader call in progress for a key. Callers that miss on the
 // same key while it runs wait for its result instead of calling their own
 // loader.
 type run[V any] struct {
-	// result is embedded: r.done, r.value, r.err and r.release are its own.
-	result[V]
+	// The coordinator writes the chosen result before closing done. Waiters
+	// read it only after done closes, so they need no lock.
+	result loadResult[V]
+	done   chan struct{}
 
 	// key is the key r loads. A run is for one key from start to end, so
 	// whoever holds r knows the key.
@@ -48,11 +32,6 @@ type run[V any] struct {
 	// reg belongs to the table, and is only touched under its lock: outside
 	// table.go nothing reads or writes r.reg.
 	reg registration
-
-	// lifetime, if set, ends r when it fires. It is created before the
-	// loader starts and stopped by finish before r is released, so no
-	// caller sees it still pending once it has its answer.
-	lifetime Timer
 
 	// cancel cancels the loader's context. It is set before r is registered,
 	// so every caller sees it.
@@ -79,8 +58,13 @@ type run[V any] struct {
 // when its callers all stop waiting under WithCancelWhenAbandoned.
 func newRun[V any](ctx context.Context, key string, cfg callConfig) (*run[V], context.Context) {
 	loaderCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	r := &run[V]{result: result[V]{done: make(chan struct{})}, key: key, cancel: cancel, cfg: cfg}
+	r := &run[V]{done: make(chan struct{}), key: key, cancel: cancel, cfg: cfg}
 	return r, loaderCtx
+}
+
+func (r *run[V]) release(result loadResult[V]) {
+	r.result = result
+	close(r.done)
 }
 
 // asLoadOver sets r up, before it is registered, as the load a miss starts.

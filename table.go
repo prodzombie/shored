@@ -166,16 +166,16 @@ func (t *table[V]) complete(r *run[V], e entry[V], store bool) (stored, backgrou
 	return stored, background
 }
 
-// abandon unregisters r, if it is still the run in progress for its key, so
-// the next caller starts a new run instead of joining it. r is superseded, so
-// its late result, if it ever comes, is not stored.
-func (t *table[V]) abandon(r *run[V]) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.unregister(r)
+// isBackground reports whether a late loader return should be reported as a
+// background completion.
+func (t *table[V]) isBackground(r *run[V]) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return r.reg.waiters == 0
 }
 
-// unregister is abandon for a caller that already holds the lock.
+// unregister removes an abandoned run so the next caller starts a new one.
+// Its result must not overwrite a newer entry. The caller holds the lock.
 func (t *table[V]) unregister(r *run[V]) {
 	if t.runs[r.key] == r {
 		delete(t.runs, r.key)

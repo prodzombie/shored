@@ -11,53 +11,59 @@ import (
 // with ctx on its own goroutine and, if r's lifetime is limited, starts that
 // timer first. It does not wait for the result.
 func (c *Cache[V]) start(ctx context.Context, r *run[V], loader Loader[V]) {
+	if r.cfg.loadLifetime == 0 {
+		go execute(ctx, r, loader, func(result loadResult[V]) {
+			c.finish(ctx, r, result, nil)
+		})
+		return
+	}
+
 	// A negative lifetime has already expired: its timer fires at once.
-	if r.cfg.loadLifetime != 0 {
-		r.lifetime = c.clock.NewTimer(r.cfg.loadLifetime)
-		go c.endAtLifetime(r)
-	}
-	go c.execute(ctx, r, loader)
-}
-
-// endAtLifetime ends r if its lifetime fires before r finishes: it cancels
-// the loader's context, unregisters r so the next caller starts a new run,
-// then releases the callers waiting on it with ErrLoadTimeout. A run ended
-// this way has failed, so it first stores what finish would store for that
-// failure: whichever of the two gets there first, the outcome is the same.
-func (c *Cache[V]) endAtLifetime(r *run[V]) {
-	select {
-	case <-r.done:
-	case <-r.lifetime.C():
-		r.cancel()
-		if e, ok := r.failureEntry(c.clock.Now()); ok {
-			c.table.storeWhileRunning(r, e)
+	lifetime := c.clock.NewTimer(r.cfg.loadLifetime)
+	completed := make(chan loadResult[V])
+	go c.coordinate(ctx, r, completed, lifetime)
+	go execute(ctx, r, loader, func(result loadResult[V]) {
+		select {
+		case completed <- result:
+		case <-r.done:
+			// Expiration already settled the run. The loader still reports
+			// its own outcome when it eventually returns.
+			c.reportCompletion(ctx, r, result.err, false, c.table.isBackground(r))
 		}
-		c.table.abandon(r)
-		var zero V
-		r.release(zero, ErrLoadTimeout)
+	})
+}
+
+// coordinate selects the outcome that determines both the cache update and
+// what the waiters receive. When both cases are ready, either can win.
+func (c *Cache[V]) coordinate(ctx context.Context, r *run[V], completed <-chan loadResult[V], lifetime Timer) {
+	select {
+	case result := <-completed:
+		c.finish(ctx, r, result, lifetime)
+	case <-lifetime.C():
+		r.cancel()
+		e, store := r.failureEntry(c.clock.Now())
+		c.table.complete(r, e, store)
+		r.release(loadResult[V]{err: ErrLoadTimeout})
 	}
 }
 
-// execute calls loader and finishes r however the loader exits. A panic
+// execute hands off the loader result however the loader exits. A panic
 // would otherwise crash the program from a goroutine the caller does not own,
 // and leave every waiter blocked.
-func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V]) {
-	var (
-		v        V
-		err      error
-		returned bool
-	)
+func execute[V any](ctx context.Context, r *run[V], loader Loader[V], complete func(loadResult[V])) {
+	var result loadResult[V]
+	returned := false
 	defer func() {
 		r.cancel()
 		if p := recover(); p != nil {
-			err = fmt.Errorf("shored: loader panicked: %v", p)
+			result.err = fmt.Errorf("shored: loader panicked: %v", p)
 		} else if !returned {
 			// The loader called runtime.Goexit, for example through t.FailNow.
-			err = errors.New("shored: loader exited without returning")
+			result.err = errors.New("shored: loader exited without returning")
 		}
-		c.finish(ctx, r, v, err)
+		complete(result)
 	}()
-	v, err = loader(ctx)
+	result.value, result.err = loader(ctx)
 	returned = true
 }
 
@@ -93,11 +99,11 @@ func (c *Cache[V]) await(ctx context.Context, r *run[V], cfg callConfig) (V, err
 	select {
 	case <-r.done:
 		// Each caller applies its own stale-if-error to a failed run.
-		if r.err != nil && r.hasFallback(c.clock.Now(), cfg) {
+		if r.result.err != nil && r.hasFallback(c.clock.Now(), cfg) {
 			c.emit.staleIfError(ctx, r.key)
 			return r.stale.value, nil
 		}
-		return r.value, r.err
+		return r.result.value, r.result.err
 	case <-ctx.Done():
 		c.leave(r)
 		return zero, ctx.Err()
@@ -128,23 +134,27 @@ func (c *Cache[V]) leave(r *run[V]) {
 // every caller waiting on r. What is stored follows r.cfg, that starting
 // caller's configuration.
 // The loader's error is kept, so each caller can apply its own stale-if-error.
-// Events are reported with ctx, the loader's context, once the callers are
-// released, so a sync handler does not delay them.
-func (c *Cache[V]) finish(ctx context.Context, r *run[V], v V, err error) {
+func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], lifetime Timer) {
 	var e entry[V]
-	store := err == nil
+	store := result.err == nil
 	if store {
-		e = c.newEntry(v, r.cfg)
+		e = c.newEntry(result.value, r.cfg)
 	} else {
 		var zero V
-		v = zero
+		result.value = zero
 		e, store = r.failureEntry(c.clock.Now())
 	}
 	stored, background := c.table.complete(r, e, store)
-	if r.lifetime != nil {
-		r.lifetime.Stop()
+	if lifetime != nil {
+		lifetime.Stop()
 	}
-	r.release(v, err)
+	r.release(result)
+	c.reportCompletion(ctx, r, result.err, stored, background)
+}
+
+// reportCompletion runs after callers are released so sync handlers cannot
+// delay them. It reports what the loader did, even after an expiration.
+func (c *Cache[V]) reportCompletion(ctx context.Context, r *run[V], err error, stored, background bool) {
 	if err == nil {
 		c.emit.loadSuccess(ctx, r.key, background)
 		// A newer write discards the loaded value: it was not set.

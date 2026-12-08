@@ -27,7 +27,7 @@
   - `WithDefaultRunLifetime` -> `WithDefaultLoadLifetime`
 - [x] TTL jitter
 - [x] Event hooks
-- [ ] Unify loader completion and lifetime expiration with a channel-based run coordinator
+- [x] Unify loader completion and lifetime expiration with a channel-based run coordinator
 - [ ] Report the end of a load's lifetime in events
 - [ ] `Close` that waits for background work
 - [ ] Establish baseline benchmarks for cache reads, writes and concurrent loads

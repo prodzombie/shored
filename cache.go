@@ -31,11 +31,12 @@ type Cache[V any] struct {
 	// c.emit. It is not changed after New returns.
 	config
 
-	table  *table[V]
-	mu     sync.Mutex
-	closed bool
-	active int
-	done   chan struct{}
+	table   *table[V]
+	mu      sync.Mutex
+	closed  bool
+	active  int
+	done    chan struct{}
+	loaders map[*run[V]]struct{}
 }
 
 // Close prevents new operations from starting. It does not wait for operations
@@ -45,10 +46,31 @@ func (c *Cache[V]) Close() {
 	defer c.mu.Unlock()
 	if !c.closed {
 		c.closed = true
+		for r := range c.loaders {
+			r.cancel()
+		}
 		if c.active == 0 {
 			close(c.done)
 		}
 	}
+}
+
+func (c *Cache[V]) registerLoader(r *run[V]) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		r.cancel()
+	}
+	if c.loaders == nil {
+		c.loaders = make(map[*run[V]]struct{})
+	}
+	c.loaders[r] = struct{}{}
+}
+
+func (c *Cache[V]) unregisterLoader(r *run[V]) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.loaders, r)
 }
 
 // Done closes once shutdown has completed.
@@ -163,6 +185,7 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 	fresh, loaderCtx := newRun[V](ctx, key, cfg)
 	v, hit, r, started := c.table.acquire(c.clock.Now(), fresh)
 	if started {
+		c.registerLoader(r)
 		c.start(loaderCtx, r, loader)
 	} else {
 		fresh.cancel() // fresh was not used.

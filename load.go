@@ -11,6 +11,11 @@ import (
 // with ctx on its own goroutine and, if r's lifetime is limited, starts that
 // timer first. It does not wait for the result.
 func (c *Cache[V]) start(ctx context.Context, r *run[V], loader Loader[V]) {
+	original := loader
+	loader = func(ctx context.Context) (V, error) {
+		defer c.unregisterLoader(r)
+		return original(ctx)
+	}
 	if r.cfg.loadLifetime == 0 {
 		go execute(ctx, r, loader, func(result loadResult[V]) {
 			c.finish(ctx, r, result, nil)

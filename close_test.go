@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestClosedCacheRejectsOperations(t *testing.T) {
@@ -41,6 +42,26 @@ func TestClosedCacheRejectsOperations(t *testing.T) {
 	if e, ok := c.table.get("key"); !ok || e.value != 42 || !e.isFresh(c.clock.Now()) {
 		t.Error("operations after close changed the stored entry")
 	}
+}
+
+func TestCloseCancelsActiveLoader(t *testing.T) {
+	c := New[int]()
+	started, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go c.GetOrLoad(context.Background(), "key", func(ctx context.Context) (int, error) {
+		close(started)
+		<-ctx.Done()
+		close(canceled)
+		<-release
+		return 0, ctx.Err()
+	})
+	<-started
+	c.Close()
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("loader did not receive shutdown cancellation")
+	}
+	close(release)
 }
 
 func TestDoneWaitsForAdmittedCall(t *testing.T) {

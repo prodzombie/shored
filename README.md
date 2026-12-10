@@ -29,7 +29,7 @@
 - [x] Event hooks
 - [x] Unify loader completion and lifetime expiration with a channel-based run coordinator
 - [x] Report the end of a load's lifetime in events
-- [ ] `Close` that waits for background work
+- [x] `Close` initiates shutdown; `Done` signals when background work has finished
 - [ ] Establish baseline benchmarks for cache reads, writes and concurrent loads
 - [ ] Evaluate Go concurrency patterns
   - Semaphore — bound concurrent loads across keys.

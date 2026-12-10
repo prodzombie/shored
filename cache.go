@@ -39,8 +39,9 @@ type Cache[V any] struct {
 	loaders map[*run[V]]struct{}
 }
 
-// Close prevents new operations from starting. It does not wait for operations
-// already in progress, and may be called more than once.
+// Close begins shutdown, rejects new operations and requests cancellation of
+// active loaders. It does not wait for admitted work, so it is safe to call
+// from a loader or event handler. Calls to Close may be repeated concurrently.
 func (c *Cache[V]) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -73,7 +74,11 @@ func (c *Cache[V]) unregisterLoader(r *run[V]) {
 	delete(c.loaders, r)
 }
 
-// Done closes once shutdown has completed.
+// Done closes after Close has been called and all admitted operations,
+// loaders and event handlers have returned. The owner can wait for it before
+// releasing resources used by that work. A loader or handler must not wait on
+// Done itself: its return is needed for shutdown to finish. Goroutines started
+// by callbacks are the responsibility of those callbacks.
 func (c *Cache[V]) Done() <-chan struct{} { return c.done }
 
 func (c *Cache[V]) admit() bool {

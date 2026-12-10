@@ -131,3 +131,59 @@ func checkSharedLoadDuringTimerCleanup(t *testing.T, waitUntilBlocked func()) {
 		t.Errorf("Get = (%d, %t, %v), want (42, true, nil)", got, ok, err)
 	}
 }
+
+func TestLoadLifetimeEventWithAndWithoutWaiters(t *testing.T) {
+	for _, name := range []string{"two waiters", "caller timed out"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			clock := fakeclock.New(time.Time{})
+			g := newGate()
+			joined := make(chan struct{}, 1)
+			finished := make(chan struct{}, 1)
+			expired := make(chan string, 3)
+			timeouts := make(chan string, 3)
+			c := shored.New[int](shored.WithClock(clock), shored.WithSyncEvents(),
+				shored.WithOnJoin(func() { joined <- struct{}{} }),
+				shored.WithOnFinish(func() { finished <- struct{}{} }),
+				shored.WithEvents(shored.Events{
+					LoadLifetimeExpired: func(_ context.Context, key string) { expired <- key },
+					LoadTimeout:         func(_ context.Context, key string) { timeouts <- key },
+				}))
+			opts := []shored.CallOption{shored.WithLoadLifetime(time.Minute)}
+			if name == "caller timed out" {
+				opts = append(opts, shored.WithTimeout(time.Second))
+			}
+			first := getOrLoadAsync(ctx, c, "answer", g.loader(42, nil), opts...)
+			receive(t, g.started, "loader start")
+			var waiting []<-chan result
+			if name == "caller timed out" {
+				waitForTimers(t, clock, 2)
+				clock.Advance(time.Second)
+				if got := receive(t, first, "caller timeout"); got.err != shored.ErrLoadTimeout {
+					t.Fatalf("caller error = %v", got.err)
+				}
+				if key := receive(t, timeouts, "caller timeout event"); key != "answer" || len(expired) != 0 {
+					t.Fatal("caller timeout reported the wrong key or a load expiration")
+				}
+			} else {
+				second := getOrLoadAsync(ctx, c, "answer", failingLoader)
+				receive(t, joined, "second waiter")
+				waiting = append(waiting, first, second)
+			}
+			clock.Advance(time.Minute)
+			if key := receive(t, expired, "load expiration"); key != "answer" {
+				t.Fatalf("expiration key = %q", key)
+			}
+			for _, caller := range waiting {
+				if got := receive(t, caller, "shared timeout"); got.err != shored.ErrLoadTimeout {
+					t.Fatalf("shared error = %v", got.err)
+				}
+			}
+			close(g.release)
+			receive(t, finished, "late loader completion")
+			if len(expired) != 0 || len(timeouts) != 0 {
+				t.Fatal("unexpected additional expiration or caller timeout")
+			}
+		})
+	}
+}

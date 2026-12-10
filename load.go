@@ -51,6 +51,7 @@ func (c *Cache[V]) coordinate(ctx context.Context, r *run[V], completed <-chan l
 		e, store := r.failureEntry(c.clock.Now())
 		c.table.complete(r, e, store)
 		r.release(loadResult[V]{err: ErrLoadTimeout})
+		c.emit.notify(c.emit.events.LoadLifetimeExpired, ctx, r.key)
 	}
 }
 

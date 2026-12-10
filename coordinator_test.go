@@ -113,3 +113,46 @@ func TestSharedLoadWithCompletionAndExpirationReady(t *testing.T) {
 		t.Errorf("GetOrLoad = %+v, want the loaded value 42 or ErrLoadTimeout", got)
 	}
 }
+
+func TestLoadLifetimeEventFollowsSelectedOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		completed, expired bool
+	}{
+		{"completion", true, false},
+		{"expiration", false, true},
+		{"both ready", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			type requestKey struct{}
+			ctx := context.WithValue(context.Background(), requestKey{}, "starter")
+			events := 0
+			c := New[int](WithSyncEvents(), WithEvents(Events{
+				LoadLifetimeExpired: func(got context.Context, key string) {
+					events++
+					if key != "answer" || got.Value(requestKey{}) != "starter" || got.Err() != nil {
+						t.Errorf("expiration event: key %q, starter %v, error %v", key, got.Value(requestKey{}), got.Err())
+					}
+				},
+			}))
+			r, loaderCtx := newRun[int](ctx, "answer", c.resolve(nil))
+			c.table.acquire(c.clock.Now(), r)
+			completed := make(chan loadResult[int], 1)
+			if tc.completed {
+				completed <- loadResult[int]{value: 42}
+			}
+			expired := make(chan time.Time, 1)
+			if tc.expired {
+				expired <- c.clock.Now()
+			}
+			c.coordinate(loaderCtx, r, completed, readyLifetime{expired})
+			want := 0
+			if r.result.err == ErrLoadTimeout {
+				want = 1
+			}
+			if events != want {
+				t.Errorf("run error %v: got %d expiration events, want %d", r.result.err, events, want)
+			}
+		})
+	}
+}

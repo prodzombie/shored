@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"sync/atomic"
 	"time"
 )
 
@@ -12,6 +13,9 @@ import (
 // than the call's timeout (WithTimeout) or than the load's lifetime
 // (WithLoadLifetime).
 var ErrLoadTimeout = errors.New("shored: load timed out")
+
+// ErrClosed is returned when an operation is called on a closed cache.
+var ErrClosed = errors.New("shored: cache closed")
 
 // defaultTTL is how long a value stays in the cache when no TTL is given.
 const defaultTTL = 30 * time.Second
@@ -28,7 +32,12 @@ type Cache[V any] struct {
 	config
 
 	table *table[V]
+	closed atomic.Bool
 }
+
+// Close prevents new operations from starting. It does not wait for operations
+// already in progress, and may be called more than once.
+func (c *Cache[V]) Close() { c.closed.Store(true) }
 
 // New returns an empty cache.
 func New[V any](opts ...Option) *Cache[V] {
@@ -41,6 +50,9 @@ func New[V any](opts ...Option) *Cache[V] {
 
 // Set stores value under key, replacing any previous value.
 func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOption) error {
+	if c.closed.Load() {
+		return ErrClosed
+	}
 	c.table.set(key, c.newEntry(value, c.resolve(opts)))
 	c.emit.set(ctx, key)
 	return nil
@@ -48,6 +60,9 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOpt
 
 // Delete removes the value stored under key. Deleting a missing key does nothing.
 func (c *Cache[V]) Delete(ctx context.Context, key string) error {
+	if c.closed.Load() {
+		return ErrClosed
+	}
 	c.table.remove(key)
 	c.emit.delete(ctx, key)
 	return nil
@@ -56,6 +71,9 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 // Expire makes the value stored under key a miss, while keeping it available
 // as a stale fallback until its max age ends.
 func (c *Cache[V]) Expire(ctx context.Context, key string) error {
+	if c.closed.Load() {
+		return ErrClosed
+	}
 	c.table.expire(key)
 	c.emit.expire(ctx, key)
 	return nil
@@ -64,6 +82,10 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 // Get returns the value stored under key and reports whether it was found.
 // A value is found until the instant its TTL ends, inclusive.
 func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
+	if c.closed.Load() {
+		var zero V
+		return zero, false, ErrClosed
+	}
 	e, ok := c.table.get(key)
 	if !ok || !e.isFresh(c.clock.Now()) {
 		c.emit.miss(ctx, key)
@@ -86,6 +108,10 @@ type Loader[V any] func(ctx context.Context) (V, error)
 // and which stale fallback is stored when the loader fails. Each caller
 // applies its own timeouts and stale-if-error to what it returns.
 func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], opts ...CallOption) (V, error) {
+	if c.closed.Load() {
+		var zero V
+		return zero, ErrClosed
+	}
 	// A hit that starts nothing needs no run: it is checked first, so it does
 	// not pay for preparing one. Anything else goes through acquire, which
 	// checks again under the lock.

@@ -64,6 +64,31 @@ func TestCloseCancelsActiveLoader(t *testing.T) {
 	close(release)
 }
 
+func TestDoneWaitsForBackgroundLoader(t *testing.T) {
+	c := New[int]()
+	ctx, cancel := context.WithCancel(context.Background())
+	started, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(returned)
+		c.GetOrLoad(ctx, "key", func(context.Context) (int, error) {
+			close(started)
+			<-release
+			return 1, nil
+		})
+	}()
+	<-started
+	cancel()
+	<-returned
+	c.Close()
+	select {
+	case <-c.Done():
+		t.Fatal("Done closed while background loader was running")
+	default:
+	}
+	close(release)
+	<-c.Done()
+}
+
 func TestDoneWaitsForAdmittedCall(t *testing.T) {
 	ctx := context.Background()
 	entered, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})

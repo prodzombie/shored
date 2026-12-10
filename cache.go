@@ -95,6 +95,12 @@ func (c *Cache[V]) leaveCall() {
 	}
 }
 
+func (c *Cache[V]) hold() {
+	c.mu.Lock()
+	c.active++
+	c.mu.Unlock()
+}
+
 // New returns an empty cache.
 func New[V any](opts ...Option) *Cache[V] {
 	cfg := config{clock: realClock{}, defaultTTL: defaultTTL, defaultLoadLifetime: defaultLoadLifetime, rand: rand.Float64}

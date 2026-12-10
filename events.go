@@ -49,6 +49,11 @@ type Events struct {
 	// BackgroundLoadSuccess or BackgroundLoadError.
 	Refresh func(ctx context.Context, key string)
 
+	// LoadLifetimeExpired is called once when the shared load's lifetime
+	// expires, even if all callers have left. It receives the context values
+	// of the caller that started the load.
+	LoadLifetimeExpired func(ctx context.Context, key string)
+
 	// LoadTimeout is called when a GetOrLoad caller stops waiting for the
 	// loader because its timeout (WithTimeout) or its fallback delay
 	// (WithFallbackAfter) elapsed, whether it then falls back or fails with

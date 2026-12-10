@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"sync"
 	"time"
 )
 
@@ -12,6 +13,9 @@ import (
 // than the call's timeout (WithTimeout) or than the load's lifetime
 // (WithLoadLifetime).
 var ErrLoadTimeout = errors.New("shored: load timed out")
+
+// ErrClosed is returned when an operation is called on a closed cache.
+var ErrClosed = errors.New("shored: cache closed")
 
 // defaultTTL is how long a value stays in the cache when no TTL is given.
 const defaultTTL = 30 * time.Second
@@ -27,7 +31,79 @@ type Cache[V any] struct {
 	// c.emit. It is not changed after New returns.
 	config
 
-	table *table[V]
+	table   *table[V]
+	mu      sync.Mutex
+	closed  bool
+	active  int
+	done    chan struct{}
+	loaders map[*run[V]]struct{}
+}
+
+// Close begins shutdown, rejects new operations and requests cancellation of
+// active loaders. It does not wait for admitted work, so it is safe to call
+// from a loader or event handler. Calls to Close may be repeated concurrently.
+func (c *Cache[V]) Close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.closed {
+		c.closed = true
+		for r := range c.loaders {
+			r.cancel()
+		}
+		if c.active == 0 {
+			close(c.done)
+		}
+	}
+}
+
+func (c *Cache[V]) registerLoader(r *run[V]) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		r.cancel()
+	}
+	if c.loaders == nil {
+		c.loaders = make(map[*run[V]]struct{})
+	}
+	c.loaders[r] = struct{}{}
+}
+
+func (c *Cache[V]) unregisterLoader(r *run[V]) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.loaders, r)
+}
+
+// Done closes after Close has been called and all admitted operations,
+// loaders and event handlers have returned. The owner can wait for it before
+// releasing resources used by that work. A loader or handler must not wait on
+// Done itself: its return is needed for shutdown to finish. Goroutines started
+// by callbacks are the responsibility of those callbacks.
+func (c *Cache[V]) Done() <-chan struct{} { return c.done }
+
+func (c *Cache[V]) admit() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return false
+	}
+	c.active++
+	return true
+}
+
+func (c *Cache[V]) leaveCall() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.active--
+	if c.closed && c.active == 0 {
+		close(c.done)
+	}
+}
+
+func (c *Cache[V]) hold() {
+	c.mu.Lock()
+	c.active++
+	c.mu.Unlock()
 }
 
 // New returns an empty cache.
@@ -36,11 +112,18 @@ func New[V any](opts ...Option) *Cache[V] {
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	return &Cache[V]{config: cfg, table: newTable[V]()}
+	c := &Cache[V]{config: cfg, table: newTable[V](), done: make(chan struct{})}
+	c.emit.hold = c.hold
+	c.emit.release = c.leaveCall
+	return c
 }
 
 // Set stores value under key, replacing any previous value.
 func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOption) error {
+	if !c.admit() {
+		return ErrClosed
+	}
+	defer c.leaveCall()
 	c.table.set(key, c.newEntry(value, c.resolve(opts)))
 	c.emit.set(ctx, key)
 	return nil
@@ -48,6 +131,10 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOpt
 
 // Delete removes the value stored under key. Deleting a missing key does nothing.
 func (c *Cache[V]) Delete(ctx context.Context, key string) error {
+	if !c.admit() {
+		return ErrClosed
+	}
+	defer c.leaveCall()
 	c.table.remove(key)
 	c.emit.delete(ctx, key)
 	return nil
@@ -56,6 +143,10 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 // Expire makes the value stored under key a miss, while keeping it available
 // as a stale fallback until its max age ends.
 func (c *Cache[V]) Expire(ctx context.Context, key string) error {
+	if !c.admit() {
+		return ErrClosed
+	}
+	defer c.leaveCall()
 	c.table.expire(key)
 	c.emit.expire(ctx, key)
 	return nil
@@ -64,6 +155,11 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 // Get returns the value stored under key and reports whether it was found.
 // A value is found until the instant its TTL ends, inclusive.
 func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
+	if !c.admit() {
+		var zero V
+		return zero, false, ErrClosed
+	}
+	defer c.leaveCall()
 	e, ok := c.table.get(key)
 	if !ok || !e.isFresh(c.clock.Now()) {
 		c.emit.miss(ctx, key)
@@ -86,6 +182,11 @@ type Loader[V any] func(ctx context.Context) (V, error)
 // and which stale fallback is stored when the loader fails. Each caller
 // applies its own timeouts and stale-if-error to what it returns.
 func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], opts ...CallOption) (V, error) {
+	if !c.admit() {
+		var zero V
+		return zero, ErrClosed
+	}
+	defer c.leaveCall()
 	// A hit that starts nothing needs no run: it is checked first, so it does
 	// not pay for preparing one. Anything else goes through acquire, which
 	// checks again under the lock.
@@ -98,6 +199,7 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 	fresh, loaderCtx := newRun[V](ctx, key, cfg)
 	v, hit, r, started := c.table.acquire(c.clock.Now(), fresh)
 	if started {
+		c.registerLoader(r)
 		c.start(loaderCtx, r, loader)
 	} else {
 		fresh.cancel() // fresh was not used.

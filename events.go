@@ -89,6 +89,8 @@ func WithSyncEvents() Option {
 type emitter struct {
 	events     Events
 	syncEvents bool
+	hold       func()
+	release    func()
 
 	// onEventDone, if set, is called after an event handler call has
 	// returned. Only tests set it.
@@ -157,7 +159,9 @@ func (em *emitter) dispatch(call func()) {
 		callSafely(call)
 		return
 	}
+	em.hold()
 	go func() {
+		defer em.release()
 		callSafely(call)
 		if em.onEventDone != nil {
 			em.onEventDone()

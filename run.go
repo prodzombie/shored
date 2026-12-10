@@ -54,8 +54,8 @@ type run[V any] struct {
 //
 // That context keeps the caller's values but not its cancellation, so that a
 // caller giving up does not stop the loader: its result is still cached for
-// the next caller. Only the run itself cancels it: when its lifetime ends, or
-// when its callers all stop waiting under WithCancelWhenAbandoned.
+// the next caller. It is cancelled when shutdown begins, when its lifetime
+// ends, or when all callers stop waiting under WithCancelWhenAbandoned.
 func newRun[V any](ctx context.Context, key string, cfg callConfig) (*run[V], context.Context) {
 	loaderCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r := &run[V]{done: make(chan struct{}), key: key, cancel: cancel, cfg: cfg}

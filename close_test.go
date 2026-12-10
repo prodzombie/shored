@@ -89,6 +89,30 @@ func TestDoneWaitsForBackgroundLoader(t *testing.T) {
 	<-c.Done()
 }
 
+func TestDoneWaitsForAsyncHandler(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var c *Cache[int]
+	c = New[int](WithEvents(Events{Hit: func(context.Context, string) {
+		c.Close()
+		close(entered)
+		<-release
+	}}))
+	if err := c.Set(context.Background(), "key", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.Get(context.Background(), "key"); err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+	select {
+	case <-c.Done():
+		t.Fatal("Done closed while handler was running")
+	default:
+	}
+	close(release)
+	<-c.Done()
+}
+
 func TestDoneWaitsForAdmittedCall(t *testing.T) {
 	ctx := context.Background()
 	entered, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})

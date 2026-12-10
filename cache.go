@@ -107,7 +107,10 @@ func New[V any](opts ...Option) *Cache[V] {
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	return &Cache[V]{config: cfg, table: newTable[V](), done: make(chan struct{})}
+	c := &Cache[V]{config: cfg, table: newTable[V](), done: make(chan struct{})}
+	c.emit.hold = c.hold
+	c.emit.release = c.leaveCall
+	return c
 }
 
 // Set stores value under key, replacing any previous value.

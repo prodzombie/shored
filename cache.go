@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
-	"sync/atomic"
+	"sync"
 	"time"
 )
 
@@ -31,13 +31,47 @@ type Cache[V any] struct {
 	// c.emit. It is not changed after New returns.
 	config
 
-	table *table[V]
-	closed atomic.Bool
+	table  *table[V]
+	mu     sync.Mutex
+	closed bool
+	active int
+	done   chan struct{}
 }
 
 // Close prevents new operations from starting. It does not wait for operations
 // already in progress, and may be called more than once.
-func (c *Cache[V]) Close() { c.closed.Store(true) }
+func (c *Cache[V]) Close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.closed {
+		c.closed = true
+		if c.active == 0 {
+			close(c.done)
+		}
+	}
+}
+
+// Done closes once shutdown has completed.
+func (c *Cache[V]) Done() <-chan struct{} { return c.done }
+
+func (c *Cache[V]) admit() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return false
+	}
+	c.active++
+	return true
+}
+
+func (c *Cache[V]) leaveCall() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.active--
+	if c.closed && c.active == 0 {
+		close(c.done)
+	}
+}
 
 // New returns an empty cache.
 func New[V any](opts ...Option) *Cache[V] {
@@ -45,14 +79,15 @@ func New[V any](opts ...Option) *Cache[V] {
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	return &Cache[V]{config: cfg, table: newTable[V]()}
+	return &Cache[V]{config: cfg, table: newTable[V](), done: make(chan struct{})}
 }
 
 // Set stores value under key, replacing any previous value.
 func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOption) error {
-	if c.closed.Load() {
+	if !c.admit() {
 		return ErrClosed
 	}
+	defer c.leaveCall()
 	c.table.set(key, c.newEntry(value, c.resolve(opts)))
 	c.emit.set(ctx, key)
 	return nil
@@ -60,9 +95,10 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOpt
 
 // Delete removes the value stored under key. Deleting a missing key does nothing.
 func (c *Cache[V]) Delete(ctx context.Context, key string) error {
-	if c.closed.Load() {
+	if !c.admit() {
 		return ErrClosed
 	}
+	defer c.leaveCall()
 	c.table.remove(key)
 	c.emit.delete(ctx, key)
 	return nil
@@ -71,9 +107,10 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 // Expire makes the value stored under key a miss, while keeping it available
 // as a stale fallback until its max age ends.
 func (c *Cache[V]) Expire(ctx context.Context, key string) error {
-	if c.closed.Load() {
+	if !c.admit() {
 		return ErrClosed
 	}
+	defer c.leaveCall()
 	c.table.expire(key)
 	c.emit.expire(ctx, key)
 	return nil
@@ -82,10 +119,11 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 // Get returns the value stored under key and reports whether it was found.
 // A value is found until the instant its TTL ends, inclusive.
 func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
-	if c.closed.Load() {
+	if !c.admit() {
 		var zero V
 		return zero, false, ErrClosed
 	}
+	defer c.leaveCall()
 	e, ok := c.table.get(key)
 	if !ok || !e.isFresh(c.clock.Now()) {
 		c.emit.miss(ctx, key)
@@ -108,10 +146,11 @@ type Loader[V any] func(ctx context.Context) (V, error)
 // and which stale fallback is stored when the loader fails. Each caller
 // applies its own timeouts and stale-if-error to what it returns.
 func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], opts ...CallOption) (V, error) {
-	if c.closed.Load() {
+	if !c.admit() {
 		var zero V
 		return zero, ErrClosed
 	}
+	defer c.leaveCall()
 	// A hit that starts nothing needs no run: it is checked first, so it does
 	// not pay for preparing one. Anything else goes through acquire, which
 	// checks again under the lock.

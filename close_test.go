@@ -42,3 +42,28 @@ func TestClosedCacheRejectsOperations(t *testing.T) {
 		t.Error("operations after close changed the stored entry")
 	}
 }
+
+func TestDoneWaitsForAdmittedCall(t *testing.T) {
+	ctx := context.Background()
+	entered, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var c *Cache[int]
+	c = New[int](WithSyncEvents(), WithEvents(Events{Hit: func(context.Context, string) {
+		c.Close()
+		close(entered)
+		<-release
+	}}))
+	if err := c.Set(ctx, "key", 1); err != nil {
+		t.Fatal(err)
+	}
+	done := c.Done()
+	go func() { defer close(returned); c.Get(ctx, "key") }()
+	<-entered
+	select {
+	case <-done:
+		t.Fatal("Done closed before handler returned")
+	default:
+	}
+	close(release)
+	<-returned
+	<-done
+}

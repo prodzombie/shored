@@ -84,6 +84,7 @@ func BenchmarkGetHitParallel(b *testing.B) {
 	// RunParallel starts GOMAXPROCS goroutines and shares b.N iterations among
 	// them, so ns/op is wall time divided by the total: it drops as cores are
 	// added, until they contend.
+	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		i := 0
 		for pb.Next() {
@@ -103,6 +104,7 @@ func BenchmarkGetOrLoadHitParallel(b *testing.B) {
 	loader := func(context.Context) (int, error) { return -1, nil }
 	b.ReportAllocs()
 
+	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		i := 0
 		for pb.Next() {
@@ -121,6 +123,7 @@ func BenchmarkSetStoredParallel(b *testing.B) {
 	c, keys := newBenchCache()
 	b.ReportAllocs()
 
+	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		i := 0
 		for pb.Next() {

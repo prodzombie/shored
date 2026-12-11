@@ -3,6 +3,8 @@ package shored_test
 import (
 	"context"
 	"fmt"
+	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +14,39 @@ import (
 // benchKeyCount is how many keys a benchmark stores. It is a power of two, so
 // the next key is picked with a mask instead of a division.
 const benchKeyCount = 1 << 14
+
+func BenchmarkGetHitDisjoint(b *testing.B) {
+	ctx := context.Background()
+	c, keys := newBenchCache()
+	workers := runtime.GOMAXPROCS(0)
+	if workers > len(keys) {
+		b.Fatalf("%d workers exceed %d available keys", workers, len(keys))
+	}
+	ranges := make([][]string, workers)
+	for id := range ranges {
+		ranges[id] = keys[id*len(keys)/workers : (id+1)*len(keys)/workers]
+	}
+	var next atomic.Int64
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		id := int(next.Add(1) - 1)
+		keys := ranges[id]
+		base := id * benchKeyCount / workers
+		i := 0
+		for pb.Next() {
+			if v, ok, err := c.Get(ctx, keys[i]); err != nil || !ok || v != base+i {
+				b.Errorf("Get %q = (%d, %t, %v), want %d", keys[i], v, ok, err, base+i)
+				return
+			}
+			i++
+			if i == len(keys) {
+				i = 0
+			}
+		}
+	})
+	b.ReportMetric(float64(workers), "workers")
+}
 
 // newBenchCache returns a cache holding a value for each of the keys it
 // returns. The values stay fresh for an hour, so however long a benchmark runs
@@ -84,6 +119,7 @@ func BenchmarkGetHitParallel(b *testing.B) {
 	// RunParallel starts GOMAXPROCS goroutines and shares b.N iterations among
 	// them, so ns/op is wall time divided by the total: it drops as cores are
 	// added, until they contend.
+	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		i := 0
 		for pb.Next() {
@@ -103,6 +139,7 @@ func BenchmarkGetOrLoadHitParallel(b *testing.B) {
 	loader := func(context.Context) (int, error) { return -1, nil }
 	b.ReportAllocs()
 
+	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		i := 0
 		for pb.Next() {
@@ -121,6 +158,7 @@ func BenchmarkSetStoredParallel(b *testing.B) {
 	c, keys := newBenchCache()
 	b.ReportAllocs()
 
+	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		i := 0
 		for pb.Next() {

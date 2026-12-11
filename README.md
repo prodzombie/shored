@@ -30,7 +30,7 @@
 - [x] Unify loader completion and lifetime expiration with a channel-based run coordinator
 - [x] Report the end of a load's lifetime in events
 - [x] `Close` initiates shutdown; `Done` signals when background work has finished
-- [ ] Establish baseline benchmarks for cache reads, writes and concurrent loads
+- [x] Establish baseline benchmarks for cache reads, writes and concurrent loads
 - [ ] Evaluate Go concurrency patterns
   - Semaphore — bound concurrent loads across keys.
   - Fan-in and batching — aggregate access events for policy updates.
@@ -42,3 +42,60 @@
 - [ ] Distributed second level (L2)
 - [ ] Probabilistic early refresh
 - [ ] Cache-wide default TTL jitter
+
+## Benchmarks
+
+Run `make bench` from the repository root. It runs each benchmark for one
+second with one CPU, reports allocations and skips unit tests. For a smoke
+check, run `make bench BENCH='^BenchmarkGetHit$' TIME=100x`. Set `CPU=1,4`
+to exercise both GOMAXPROCS settings. The unsuffixed result uses one CPU,
+and `-4` uses four. `COUNT` controls samples per invocation and defaults to one.
+
+| Benchmark | One timed operation and path checks |
+|---|---|
+| GetHit, GetOrLoadHit, SetStored | Cycle through 16,384 preloaded keys with a one-hour TTL. Get checks for a hit. GetOrLoad checks the stored index with a loader that returns an invalid value. Set replaces an existing key and checks for errors. |
+| The three Parallel variants | Each worker cycles through the same key sequence from index zero. Preload finishes before the timer resets. Wall time divided by total operations measures throughput across workers. |
+| GetHitDisjoint | Each worker cycles through its own contiguous slice of the preloaded keys and checks each value. The workers metric records GOMAXPROCS. Compare one and several CPUs when evaluating lock sharding. |
+| LoadShared | Eight goroutines request one absent key. A join hook releases the loader when seven other callers attach. One operation includes group launch, coordination and completion. Every caller checks the value and the fixture checks the load and join counts. |
+| LoadDistinct | Eight goroutines request eight absent keys. Each loader sleeps for one millisecond to simulate waiting on I/O. Each key must load once and return its own value. Compare group time with the mean of each group's peak active loaders when evaluating a concurrency limit. |
+| ReuseScan | An empty cache receives four rounds. Each round cycles through hot-0 to hot-15 four times, then scans 32 new keys in order. One operation replays all 384 requests. The current unbounded cache has 144 distinct keys, 144 loads and 240 hits. |
+
+Load groups and trace replays get a fresh cache, with creation and shutdown
+outside the timer. The trace is synthetic. For a future admission experiment,
+retain its exact order, record a capacity below 144 keys, and compare hits per
+replay alongside time and allocations.
+
+### Comparing revisions
+
+Install benchstat (`go install golang.org/x/perf/cmd/benchstat@latest`) and
+put it on PATH. Prepare separate baseline and candidate checkouts with identical
+benchmark code and flags. Before collecting samples, choose the workloads,
+CPU settings, sample count and the size of change that would matter. Use the
+same Go version on the same otherwise idle machine, with stable power settings
+and profiling and race instrumentation disabled.
+
+For example, point BASELINE and CANDIDATE at those checkout directories.
+Run this in a fresh results directory using a POSIX shell. It alternates
+revisions for ten samples per workload and CPU setting on each side.
+
+```sh
+set -e
+for sample in 1 2 3 4 5 6 7 8 9 10; do
+    (cd "$BASELINE" && make bench CPU=1,4 TIME=1s) >> before.txt
+    (cd "$CANDIDATE" && make bench CPU=1,4 TIME=1s) >> after.txt
+done
+make -f "$CANDIDATE/Makefile" bench-compare BASE=before.txt NEW=after.txt
+```
+
+Keep both raw files with the exact commands, checkout commit IDs, workload
+parameters, power settings, OS, architecture and CPU model. Record
+`go version` and `go version -m "$(command -v benchstat)"` so another
+contributor can recreate the toolchain.
+
+For each workload and CPU setting, read the median time per operation,
+bytes per operation and allocations per operation. Report the median,
+percentage change and uncertainty for the metric driving the decision.
+A tilde means the samples did not establish a difference at benchstat's
+configured significance level. Investigate wide intervals and machine load
+before rerunning. For example, a shorter group time may justify more active
+loaders only if the backing service can support the measured concurrency.

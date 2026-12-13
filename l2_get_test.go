@@ -65,3 +65,38 @@ func TestConcurrentGetSharesLookup(t *testing.T) {
 		})
 	}
 }
+
+func TestGetInitiatorCanLeave(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &blockedRead{memoryStore: &memoryStore{}, gate: newGate()}
+		if err := store.memoryStore.Set(t.Context(), "k", shored.L2Entry{Value: []byte("7"), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		errors := make(chan error, 2)
+		c := shored.New[int](shored.WithL2(store), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+			L2Error: func(_ context.Context, _ string, err error) { errors <- err },
+		}))
+		ctx, cancel := context.WithCancel(t.Context())
+		first := asyncGet(ctx, c, "k")
+		<-store.started
+		second := asyncGet(t.Context(), c, "k")
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		if len(first) != 1 || (<-first) != (getResult{}) {
+			t.Error("canceled caller did not leave with a miss")
+		}
+		if len(second) != 0 {
+			t.Error("canceling the initiator ended the other call")
+		}
+		close(store.release)
+		if got := <-second; got != (getResult{value: 7, ok: true}) {
+			t.Errorf("other caller got %+v", got)
+		}
+		c.Close()
+		<-c.Done()
+		if len(errors) != 0 || store.reads.Load() != 1 {
+			t.Errorf("%d errors and %d reads", len(errors), store.reads.Load())
+		}
+	})
+}

@@ -79,10 +79,10 @@ func (c *Cache[V]) unregisterLoader(r *run[V]) {
 }
 
 // Done closes after Close has been called and all admitted operations,
-// loaders and event handlers have returned. The owner can wait for it before
-// releasing resources used by that work. A loader or handler must not wait on
-// Done itself: its return is needed for shutdown to finish. Goroutines started
-// by callbacks are the responsibility of those callbacks.
+// loaders, peer subscriptions, refreshes and event handlers have returned.
+// The owner can wait for it before releasing resources used by that work.
+// A loader or handler must return for shutdown to finish, so it must never
+// wait on Done itself. Callbacks own any goroutines they start.
 func (c *Cache[V]) Done() <-chan struct{} { return c.done }
 
 func (c *Cache[V]) admit() bool {

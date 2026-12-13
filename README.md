@@ -39,7 +39,7 @@
 - [x] Bounded capacity with eviction and frequency-based admission (TinyLFU)
 - [ ] Evaluate buffered access recording and asynchronous eviction-policy maintenance
 - [ ] Benchmark synchronous versus asynchronous eviction-policy maintenance
-- [ ] Distributed second level (L2)
+- [x] Distributed second level (L2)
 - [x] Probabilistic early refresh
 - [x] Cache-wide default TTL jitter
 
@@ -89,6 +89,20 @@ how the replacement refreshes. `WithRefreshAfter` can independently trigger
 the same refresh. A failed refresh leaves further attempts disabled on
 the retained value. Plain `Get` never starts a refresh. Explicit `Set`,
 instantaneous loads and invalid scales do not enable XFetch.
+
+## Sharing values between caches
+
+`shored.WithL2(store)` adds a best-effort shared cache to local storage.
+Fresh reads stay local. On a miss, a shared hit keeps the writer's
+absolute deadline. Use the [Redis adapter](l2redis/README.md) for
+conditional loader writes and selective refresh through Pub/Sub.
+Notifications may be lost, so a peer can retain a value until expiry.
+
+Custom stores implement `L2Store` with JSON values and absolute timestamps.
+`VersionedL2Store` adds atomic compare-and-set for loads. `L2Backplane`
+adds peer notifications. `Events.L2Error` reports failures while local
+operations continue. Call `Close` and wait for `Done` before releasing
+the store.
 
 ## Benchmarks
 

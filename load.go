@@ -91,7 +91,8 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 			returned = true
 			return
 		}
-		if ok && !r.eager {
+		// Decoding or waiting for a peer refresh can cross the deadline.
+		if ok && !r.eager && e.isFresh(c.clock.Now()) {
 			result.value, result.prepared = e.value, &e
 			returned = true
 			return

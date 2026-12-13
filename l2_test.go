@@ -431,3 +431,47 @@ func TestL2PromotionKeepsDeadline(t *testing.T) {
 		t.Fatalf("after deadline: hit %t, error %v, reads %d, want miss after remote lookup", ok, err, store.reads.Load())
 	}
 }
+
+// The first clock check after a lookup sees the inclusive deadline.
+// Decoding and handing the value to the run takes us past that instant.
+type crossingClock struct {
+	*fakeclock.Clock
+	cross atomic.Bool
+}
+
+func (c *crossingClock) Now() time.Time {
+	now := c.Clock.Now()
+	if c.cross.Swap(false) {
+		c.Advance(time.Nanosecond)
+	}
+	return now
+}
+
+type crossingStore struct {
+	memoryStore
+	clock *crossingClock
+}
+
+func (s *crossingStore) Get(ctx context.Context, key string) (shored.L2Entry, bool, error) {
+	e, ok, err := s.memoryStore.Get(ctx, key)
+	s.clock.cross.Store(true)
+	return e, ok, err
+}
+
+func TestL2ExpiresDuringPromotion(t *testing.T) {
+	ctx := t.Context()
+	clock := &crossingClock{Clock: fakeclock.New(time.Unix(1, 0))}
+	store := &crossingStore{clock: clock}
+	if err := store.Set(ctx, "k", shored.L2Entry{Value: []byte("1"), ExpiresAt: clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	c := shored.New[int](shored.WithL2(store), shored.WithClock(clock))
+	defer c.Close()
+	got, err := c.GetOrLoad(ctx, "k", func(context.Context) (int, error) { return 2, nil })
+	if err != nil || got != 2 {
+		t.Fatalf("GetOrLoad returned %d, %v; want fresh source value 2", got, err)
+	}
+	if got, ok, err := c.Get(ctx, "k"); err != nil || !ok || got != 2 || store.reads.Load() != 1 {
+		t.Errorf("local Get = %d, %t, %v; remote reads = %d", got, ok, err, store.reads.Load())
+	}
+}

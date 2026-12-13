@@ -1,0 +1,624 @@
+1	BenchmarkLoadDistinct 	      64	   1302979 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12221 B/op	     116 allocs/op
+1	BenchmarkLoadLimited 	      64	   4861909 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+1	BenchmarkReadLocks/Table/Hot/1         	 1500000	        56.32 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Table/Hot/16         	 1500000	        54.26 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        84.21 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	        74.11 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Hot/Sync         	 1000000	       144.2 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Hot/Single         	 1000000	       192.5 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Hot/Drop         	 1000000	        97.06 ns/op	         0.0000060 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Hot/Batch         	 1000000	       188.1 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        92.45 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	        92.94 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	       116.9 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	       181.0 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       312.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       619.9 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       145.1 ns/op	         0.0000080 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       325.5 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReplay/Reuse/Sync         	    1000	     95947 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22119 B/op	     114 allocs/op
+1	BenchmarkPolicyReplay/Reuse/Single         	    1000	    109842 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21863 B/op	      93 allocs/op
+1	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     59090 ns/op	         1.002 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+1	BenchmarkPolicyReplay/Reuse/Batch         	    1000	     99330 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+1	BenchmarkPolicyReplay/Shifting/Sync         	    1000	     96144 ns/op	       384.0 batches/op	         0 drops/op	        48.12 hits/op	       335.9 loads/op	       384.0 requests/op	   23473 B/op	     139 allocs/op
+1	BenchmarkPolicyReplay/Shifting/Single         	    1000	    125864 ns/op	       384.0 batches/op	         0 drops/op	        50.04 hits/op	       334.0 loads/op	       384.0 requests/op	   22097 B/op	      98 allocs/op
+1	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     90237 ns/op	         1.008 batches/op	       351.9 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+1	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    118629 ns/op	        12.00 batches/op	         0 drops/op	        50.00 hits/op	       334.0 loads/op	       384.0 requests/op	   22873 B/op	      97 allocs/op
+1	BenchmarkLoadDistinct-2   	      64	   1389308 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12875 B/op	     119 allocs/op
+1	BenchmarkLoadLimited-2   	      64	   5027427 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   14098 B/op	     136 allocs/op
+1	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	       141.0 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	       103.6 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	        84.07 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	       112.9 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       136.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       358.5 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	        78.75 ns/op	         0.0000090 batches/op	         0.9997 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       198.8 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	       132.8 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	        55.50 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       144.8 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	        99.87 ns/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       349.6 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       659.9 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       388.6 ns/op	         0.0000330 batches/op	         0.9990 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       536.0 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+1	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	     87670 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22129 B/op	     115 allocs/op
+1	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    146359 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21872 B/op	      94 allocs/op
+1	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	    101178 ns/op	         1.666 batches/op	       338.9 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22670 B/op	      93 allocs/op
+1	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    145303 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22660 B/op	      93 allocs/op
+1	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	    106199 ns/op	       384.0 batches/op	         0 drops/op	        48.14 hits/op	       335.9 loads/op	       384.0 requests/op	   23482 B/op	     139 allocs/op
+1	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    165443 ns/op	       384.0 batches/op	         0 drops/op	        50.05 hits/op	       333.9 loads/op	       384.0 requests/op	   22091 B/op	      97 allocs/op
+1	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    126330 ns/op	         1.832 batches/op	       334.1 drops/op	        48.01 hits/op	       336.0 loads/op	       384.0 requests/op	   22672 B/op	      93 allocs/op
+1	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    147112 ns/op	        12.00 batches/op	         0 drops/op	        49.90 hits/op	       334.1 loads/op	       384.0 requests/op	   22895 B/op	      97 allocs/op
+2	BenchmarkReadLocks/Table/Hot/16         	 1500000	        69.35 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Table/Hot/1         	 1500000	        63.64 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	        72.38 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        66.55 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Hot/Single         	 1000000	       251.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Hot/Batch         	 1000000	       160.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Hot/Sync         	 1000000	       109.2 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Hot/Drop         	 1000000	       104.6 ns/op	         0.0000060 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	        85.26 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        77.89 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	       107.1 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	       111.8 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       606.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       415.1 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       336.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       119.1 ns/op	         0.0000080 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReplay/Reuse/Single         	    1000	     90731 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21863 B/op	      93 allocs/op
+2	BenchmarkPolicyReplay/Reuse/Batch         	    1000	     95147 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+2	BenchmarkPolicyReplay/Reuse/Sync         	    1000	     80337 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22074 B/op	     114 allocs/op
+2	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     60707 ns/op	         1.000 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+2	BenchmarkPolicyReplay/Shifting/Single         	    1000	    111086 ns/op	       384.0 batches/op	         0 drops/op	        50.05 hits/op	       334.0 loads/op	       384.0 requests/op	   22100 B/op	      98 allocs/op
+2	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    104309 ns/op	        12.00 batches/op	         0 drops/op	        49.99 hits/op	       334.0 loads/op	       384.0 requests/op	   22873 B/op	      97 allocs/op
+2	BenchmarkPolicyReplay/Shifting/Sync         	    1000	    101048 ns/op	       384.0 batches/op	         0 drops/op	        48.13 hits/op	       335.9 loads/op	       384.0 requests/op	   23477 B/op	     139 allocs/op
+2	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     74049 ns/op	         1.001 batches/op	       352.0 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+2	BenchmarkLoadLimited-2   	      64	   4880558 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   14095 B/op	     136 allocs/op
+2	BenchmarkLoadDistinct-2   	      64	   1378359 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12969 B/op	     119 allocs/op
+2	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	        52.97 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	        65.45 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	        87.48 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	        92.23 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       318.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       200.2 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       133.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       149.9 ns/op	         0.0000160 batches/op	         0.9995 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	        99.88 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	        84.13 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       173.2 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       242.9 ns/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       751.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       528.5 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       426.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       213.3 ns/op	         0.0000200 batches/op	         0.9994 drops/op	       0 B/op	       0 allocs/op
+2	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    171892 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21872 B/op	      94 allocs/op
+2	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    191365 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22653 B/op	      93 allocs/op
+2	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	     80309 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22105 B/op	     114 allocs/op
+2	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	     96804 ns/op	         1.698 batches/op	       338.3 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22670 B/op	      93 allocs/op
+2	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    141849 ns/op	       384.0 batches/op	         0 drops/op	        50.05 hits/op	       333.9 loads/op	       384.0 requests/op	   22089 B/op	      97 allocs/op
+2	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    143970 ns/op	        12.00 batches/op	         0 drops/op	        49.99 hits/op	       334.0 loads/op	       384.0 requests/op	   22909 B/op	      97 allocs/op
+2	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	    101792 ns/op	       384.0 batches/op	         0 drops/op	        48.16 hits/op	       335.8 loads/op	       384.0 requests/op	   23520 B/op	     139 allocs/op
+2	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    107344 ns/op	         1.842 batches/op	       334.5 drops/op	        48.01 hits/op	       336.0 loads/op	       384.0 requests/op	   22668 B/op	      93 allocs/op
+2	BenchmarkLoadLimited 	      64	   4799980 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+2	BenchmarkLoadDistinct 	      64	   1269291 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12221 B/op	     116 allocs/op
+3	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        69.16 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	        76.09 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Hot/Batch         	 1000000	       203.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Hot/Drop         	 1000000	        98.55 ns/op	         0.0000060 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Hot/Single         	 1000000	       292.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Hot/Sync         	 1000000	       111.6 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        91.99 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	        89.18 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	       118.3 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	       109.4 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       271.3 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       129.9 ns/op	         0.0000080 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       431.5 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       192.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReplay/Reuse/Batch         	    1000	     97488 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+3	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     62820 ns/op	         1.001 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+3	BenchmarkPolicyReplay/Reuse/Single         	    1000	    103361 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21862 B/op	      93 allocs/op
+3	BenchmarkPolicyReplay/Reuse/Sync         	    1000	     95670 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22110 B/op	     114 allocs/op
+3	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    111982 ns/op	        12.00 batches/op	         0 drops/op	        49.99 hits/op	       334.0 loads/op	       384.0 requests/op	   22874 B/op	      97 allocs/op
+3	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     71634 ns/op	         1.003 batches/op	       351.9 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+3	BenchmarkPolicyReplay/Shifting/Single         	    1000	    115676 ns/op	       384.0 batches/op	         0 drops/op	        50.04 hits/op	       334.0 loads/op	       384.0 requests/op	   22098 B/op	      98 allocs/op
+3	BenchmarkPolicyReplay/Shifting/Sync         	    1000	     93498 ns/op	       384.0 batches/op	         0 drops/op	        48.12 hits/op	       335.9 loads/op	       384.0 requests/op	   23484 B/op	     139 allocs/op
+3	BenchmarkLoadDistinct-2   	      64	   1353374 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   13026 B/op	     119 allocs/op
+3	BenchmarkLoadLimited-2   	      64	   4976628 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13989 B/op	     135 allocs/op
+3	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	        74.21 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	        61.08 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	       113.3 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	       113.7 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       203.0 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       136.7 ns/op	         0.0000100 batches/op	         0.9997 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       349.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       140.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	       165.6 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	        59.24 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       127.3 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       123.4 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       436.4 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       127.4 ns/op	         0.0000080 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       721.7 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       353.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+3	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    118647 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22657 B/op	      93 allocs/op
+3	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	     83135 ns/op	         1.558 batches/op	       341.3 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22664 B/op	      93 allocs/op
+3	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    136152 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21872 B/op	      94 allocs/op
+3	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	     84713 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22117 B/op	     114 allocs/op
+3	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    139950 ns/op	        12.00 batches/op	         0 drops/op	        49.92 hits/op	       334.1 loads/op	       384.0 requests/op	   22903 B/op	      97 allocs/op
+3	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    109057 ns/op	         1.810 batches/op	       335.4 drops/op	        48.01 hits/op	       336.0 loads/op	       384.0 requests/op	   22659 B/op	      93 allocs/op
+3	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    148891 ns/op	       384.0 batches/op	         0 drops/op	        50.05 hits/op	       333.9 loads/op	       384.0 requests/op	   22083 B/op	      97 allocs/op
+3	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	    101063 ns/op	       384.0 batches/op	         0 drops/op	        48.13 hits/op	       335.9 loads/op	       384.0 requests/op	   23434 B/op	     138 allocs/op
+3	BenchmarkLoadDistinct 	      64	   1360486 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12229 B/op	     116 allocs/op
+3	BenchmarkLoadLimited 	      64	   5012298 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+3	BenchmarkReadLocks/Table/Hot/1         	 1500000	        82.63 ns/op	       0 B/op	       0 allocs/op
+3	BenchmarkReadLocks/Table/Hot/16         	 1500000	        74.08 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Hot/Drop         	 1000000	       132.1 ns/op	         0.0000060 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Hot/Sync         	 1000000	       174.6 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Hot/Batch         	 1000000	       166.4 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Hot/Single         	 1000000	       298.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	        89.51 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        86.32 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	       114.8 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	       118.6 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       129.5 ns/op	         0.0000080 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       149.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       291.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       443.2 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     63929 ns/op	         1.001 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+4	BenchmarkPolicyReplay/Reuse/Sync         	    1000	     83941 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22101 B/op	     114 allocs/op
+4	BenchmarkPolicyReplay/Reuse/Batch         	    1000	    108204 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22650 B/op	      93 allocs/op
+4	BenchmarkPolicyReplay/Reuse/Single         	    1000	    115379 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21864 B/op	      93 allocs/op
+4	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     85060 ns/op	         1.002 batches/op	       351.9 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+4	BenchmarkPolicyReplay/Shifting/Sync         	    1000	     98287 ns/op	       384.0 batches/op	         0 drops/op	        48.11 hits/op	       335.9 loads/op	       384.0 requests/op	   23448 B/op	     138 allocs/op
+4	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    114508 ns/op	        12.00 batches/op	         0 drops/op	        50.00 hits/op	       334.0 loads/op	       384.0 requests/op	   22875 B/op	      97 allocs/op
+4	BenchmarkPolicyReplay/Shifting/Single         	    1000	    106540 ns/op	       384.0 batches/op	         0 drops/op	        50.02 hits/op	       334.0 loads/op	       384.0 requests/op	   22097 B/op	      98 allocs/op
+4	BenchmarkLoadLimited-2   	      64	   5077385 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   14024 B/op	     135 allocs/op
+4	BenchmarkLoadDistinct-2   	      64	   1451839 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12981 B/op	     119 allocs/op
+4	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	        90.28 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	       101.2 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	       100.6 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	       105.4 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       173.4 ns/op	         0.0000100 batches/op	         0.9997 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       139.5 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       183.7 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       316.5 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	       134.4 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	       135.3 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       142.6 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       161.9 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       299.0 ns/op	         0.0000160 batches/op	         0.9995 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       328.2 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       328.0 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       804.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+4	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	    100954 ns/op	         1.482 batches/op	       342.4 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22669 B/op	      93 allocs/op
+4	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	     92135 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22130 B/op	     115 allocs/op
+4	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    150963 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22657 B/op	      93 allocs/op
+4	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    182326 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21871 B/op	      94 allocs/op
+4	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    142509 ns/op	         1.441 batches/op	       342.1 drops/op	        48.01 hits/op	       336.0 loads/op	       384.0 requests/op	   22670 B/op	      93 allocs/op
+4	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	    134451 ns/op	       384.0 batches/op	         0 drops/op	        48.14 hits/op	       335.9 loads/op	       384.0 requests/op	   23481 B/op	     139 allocs/op
+4	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    173414 ns/op	        12.00 batches/op	         0 drops/op	        49.92 hits/op	       334.1 loads/op	       384.0 requests/op	   22895 B/op	      97 allocs/op
+4	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    152731 ns/op	       384.0 batches/op	         0 drops/op	        50.03 hits/op	       334.0 loads/op	       384.0 requests/op	   22092 B/op	      97 allocs/op
+4	BenchmarkLoadLimited 	      64	   5465755 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+4	BenchmarkLoadDistinct 	      64	   1359386 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12229 B/op	     116 allocs/op
+4	BenchmarkReadLocks/Table/Hot/16         	 1500000	        59.58 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Table/Hot/1         	 1500000	        63.50 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	        83.01 ns/op	       0 B/op	       0 allocs/op
+4	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        89.80 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	       131.3 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	       130.7 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	       183.3 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	       160.3 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       215.4 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       495.7 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       199.9 ns/op	         0.0000110 batches/op	         0.9997 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       280.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReplay/Reuse/Sync         	    1000	     97364 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22107 B/op	     114 allocs/op
+5	BenchmarkPolicyReplay/Reuse/Single         	    1000	    107790 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21864 B/op	      94 allocs/op
+5	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     61542 ns/op	         1.002 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+5	BenchmarkPolicyReplay/Reuse/Batch         	    1000	     90719 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+5	BenchmarkPolicyReplay/Shifting/Sync         	    1000	    107058 ns/op	       384.0 batches/op	         0 drops/op	        48.16 hits/op	       335.8 loads/op	       384.0 requests/op	   23462 B/op	     138 allocs/op
+5	BenchmarkPolicyReplay/Shifting/Single         	    1000	    135008 ns/op	       384.0 batches/op	         0 drops/op	        50.03 hits/op	       334.0 loads/op	       384.0 requests/op	   22097 B/op	      98 allocs/op
+5	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     87576 ns/op	         1.001 batches/op	       352.0 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+5	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    123403 ns/op	        12.00 batches/op	         0 drops/op	        50.01 hits/op	       334.0 loads/op	       384.0 requests/op	   22877 B/op	      97 allocs/op
+5	BenchmarkLoadDistinct-2   	      64	   1357310 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12992 B/op	     119 allocs/op
+5	BenchmarkLoadLimited-2   	      64	   5012070 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   14018 B/op	     135 allocs/op
+5	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	        97.60 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	        85.23 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	       122.1 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	       115.3 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       120.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       322.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       195.2 ns/op	         0.0000180 batches/op	         0.9994 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       193.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	       149.1 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	        57.25 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       138.3 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       172.5 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       259.5 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       613.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       315.5 ns/op	         0.0000310 batches/op	         0.9990 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       508.5 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	     80555 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22081 B/op	     114 allocs/op
+5	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    128243 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21872 B/op	      94 allocs/op
+5	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	     91204 ns/op	         1.605 batches/op	       340.2 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22664 B/op	      93 allocs/op
+5	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    133320 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22658 B/op	      93 allocs/op
+5	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	     96781 ns/op	       384.0 batches/op	         0 drops/op	        48.14 hits/op	       335.9 loads/op	       384.0 requests/op	   23489 B/op	     139 allocs/op
+5	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    153001 ns/op	       384.0 batches/op	         0 drops/op	        50.09 hits/op	       333.9 loads/op	       384.0 requests/op	   22090 B/op	      97 allocs/op
+5	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    124362 ns/op	         1.849 batches/op	       333.9 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22676 B/op	      93 allocs/op
+5	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    157923 ns/op	        12.00 batches/op	         0 drops/op	        49.90 hits/op	       334.1 loads/op	       384.0 requests/op	   22912 B/op	      97 allocs/op
+5	BenchmarkLoadDistinct 	      64	   1268118 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12229 B/op	     116 allocs/op
+5	BenchmarkLoadLimited 	      64	   5071453 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+5	BenchmarkReadLocks/Table/Hot/1         	 1500000	        60.36 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Table/Hot/16         	 1500000	        69.56 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        77.26 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	        67.49 ns/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Hot/Sync         	 1000000	       105.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Hot/Single         	 1000000	       306.2 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Hot/Drop         	 1000000	        88.64 ns/op	         0.0000060 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+5	BenchmarkPolicyReads/Hot/Batch         	 1000000	       166.6 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	        96.19 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	       106.4 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       704.4 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       413.5 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       336.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       161.1 ns/op	         0.0000100 batches/op	         0.9997 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReplay/Reuse/Single         	    1000	    101150 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21865 B/op	      94 allocs/op
+6	BenchmarkPolicyReplay/Reuse/Batch         	    1000	     95870 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+6	BenchmarkPolicyReplay/Reuse/Sync         	    1000	     85462 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22090 B/op	     114 allocs/op
+6	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     62352 ns/op	         1.001 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+6	BenchmarkPolicyReplay/Shifting/Single         	    1000	    111691 ns/op	       384.0 batches/op	         0 drops/op	        50.05 hits/op	       334.0 loads/op	       384.0 requests/op	   22098 B/op	      98 allocs/op
+6	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    105489 ns/op	        12.00 batches/op	         0 drops/op	        50.01 hits/op	       334.0 loads/op	       384.0 requests/op	   22876 B/op	      97 allocs/op
+6	BenchmarkPolicyReplay/Shifting/Sync         	    1000	    119052 ns/op	       384.0 batches/op	         0 drops/op	        48.14 hits/op	       335.9 loads/op	       384.0 requests/op	   23455 B/op	     138 allocs/op
+6	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     74882 ns/op	         1.002 batches/op	       352.0 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+6	BenchmarkLoadLimited-2   	      64	   5012324 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   14007 B/op	     135 allocs/op
+6	BenchmarkLoadDistinct-2   	      64	   1409505 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   13037 B/op	     120 allocs/op
+6	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	        58.25 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	        61.36 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	       131.2 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	        99.71 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       400.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       225.4 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       129.2 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       198.3 ns/op	         0.0000160 batches/op	         0.9995 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	        94.00 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	       136.3 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       196.2 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       185.4 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       780.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       488.4 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       296.5 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       275.2 ns/op	         0.0000170 batches/op	         0.9995 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    136219 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21866 B/op	      94 allocs/op
+6	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    129195 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22651 B/op	      93 allocs/op
+6	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	     79043 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22102 B/op	     114 allocs/op
+6	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	     90110 ns/op	         1.531 batches/op	       341.5 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22664 B/op	      93 allocs/op
+6	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    166801 ns/op	       384.0 batches/op	         0 drops/op	        50.05 hits/op	       334.0 loads/op	       384.0 requests/op	   22094 B/op	      97 allocs/op
+6	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    155461 ns/op	        12.00 batches/op	         0 drops/op	        49.83 hits/op	       334.2 loads/op	       384.0 requests/op	   22901 B/op	      97 allocs/op
+6	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	     96334 ns/op	       384.0 batches/op	         0 drops/op	        48.16 hits/op	       335.8 loads/op	       384.0 requests/op	   23459 B/op	     138 allocs/op
+6	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    113388 ns/op	         1.720 batches/op	       337.3 drops/op	        48.01 hits/op	       336.0 loads/op	       384.0 requests/op	   22670 B/op	      93 allocs/op
+6	BenchmarkLoadLimited 	      64	   4820631 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+6	BenchmarkLoadDistinct 	      64	   1305334 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12221 B/op	     116 allocs/op
+6	BenchmarkReadLocks/Table/Hot/16         	 1500000	        56.38 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Table/Hot/1         	 1500000	        55.42 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	        65.46 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        86.11 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Hot/Single         	 1000000	       237.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Hot/Batch         	 1000000	       157.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Hot/Sync         	 1000000	       110.2 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkPolicyReads/Hot/Drop         	 1000000	        94.95 ns/op	         0.0000070 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	        89.34 ns/op	       0 B/op	       0 allocs/op
+6	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        89.97 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       287.3 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       151.6 ns/op	         0.0000080 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       399.6 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       183.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReplay/Reuse/Batch         	    1000	     96653 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+7	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     69966 ns/op	         1.002 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+7	BenchmarkPolicyReplay/Reuse/Single         	    1000	    106811 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21865 B/op	      94 allocs/op
+7	BenchmarkPolicyReplay/Reuse/Sync         	    1000	     90526 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22078 B/op	     114 allocs/op
+7	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    139210 ns/op	        12.00 batches/op	         0 drops/op	        49.99 hits/op	       334.0 loads/op	       384.0 requests/op	   22875 B/op	      97 allocs/op
+7	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     97967 ns/op	         1.003 batches/op	       351.9 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+7	BenchmarkPolicyReplay/Shifting/Single         	    1000	    186457 ns/op	       384.0 batches/op	         0 drops/op	        50.05 hits/op	       334.0 loads/op	       384.0 requests/op	   22096 B/op	      98 allocs/op
+7	BenchmarkPolicyReplay/Shifting/Sync         	    1000	    187408 ns/op	       384.0 batches/op	         0 drops/op	        48.15 hits/op	       335.8 loads/op	       384.0 requests/op	   23511 B/op	     139 allocs/op
+7	BenchmarkLoadDistinct-2   	      64	   1666580 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12914 B/op	     119 allocs/op
+7	BenchmarkLoadLimited-2   	      64	   5423042 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   14104 B/op	     136 allocs/op
+7	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	        65.18 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	       101.4 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	       119.4 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	       141.4 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       203.6 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       177.4 ns/op	         0.0000120 batches/op	         0.9996 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       339.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       142.5 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	       131.3 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	        80.85 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       223.6 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       266.9 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       457.5 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       260.6 ns/op	         0.0000170 batches/op	         0.9995 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       757.4 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       292.4 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    138995 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22658 B/op	      93 allocs/op
+7	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	     92919 ns/op	         1.739 batches/op	       338.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22670 B/op	      93 allocs/op
+7	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    155369 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21870 B/op	      93 allocs/op
+7	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	    127005 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22111 B/op	     114 allocs/op
+7	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    258202 ns/op	        12.00 batches/op	         0 drops/op	        50.06 hits/op	       333.9 loads/op	       384.0 requests/op	   22963 B/op	      98 allocs/op
+7	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    171956 ns/op	         1.826 batches/op	       334.1 drops/op	        48.01 hits/op	       336.0 loads/op	       384.0 requests/op	   22661 B/op	      93 allocs/op
+7	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    226501 ns/op	       384.0 batches/op	         0 drops/op	        50.07 hits/op	       333.9 loads/op	       384.0 requests/op	   22093 B/op	      97 allocs/op
+7	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	     93943 ns/op	       384.0 batches/op	         0 drops/op	        48.15 hits/op	       335.9 loads/op	       384.0 requests/op	   23445 B/op	     138 allocs/op
+7	BenchmarkLoadDistinct 	      64	   1317257 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12229 B/op	     116 allocs/op
+7	BenchmarkLoadLimited 	      64	   5167219 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+7	BenchmarkReadLocks/Table/Hot/1         	 1500000	        66.77 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Table/Hot/16         	 1500000	        61.09 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        72.02 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	        70.57 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Hot/Batch         	 1000000	       186.0 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Hot/Drop         	 1000000	        89.49 ns/op	         0.0000050 batches/op	         0.9999 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Hot/Single         	 1000000	       328.6 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkPolicyReads/Hot/Sync         	 1000000	       109.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        82.32 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	        98.45 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	       114.0 ns/op	       0 B/op	       0 allocs/op
+7	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	       104.8 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     69308 ns/op	         1.002 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+8	BenchmarkPolicyReplay/Reuse/Sync         	    1000	     78744 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22063 B/op	     113 allocs/op
+8	BenchmarkPolicyReplay/Reuse/Batch         	    1000	     97674 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+8	BenchmarkPolicyReplay/Reuse/Single         	    1000	     90407 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21863 B/op	      93 allocs/op
+8	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     84763 ns/op	         1.002 batches/op	       352.0 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+8	BenchmarkPolicyReplay/Shifting/Sync         	    1000	     94799 ns/op	       384.0 batches/op	         0 drops/op	        48.14 hits/op	       335.9 loads/op	       384.0 requests/op	   23464 B/op	     139 allocs/op
+8	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    112196 ns/op	        12.00 batches/op	         0 drops/op	        49.99 hits/op	       334.0 loads/op	       384.0 requests/op	   22873 B/op	      97 allocs/op
+8	BenchmarkPolicyReplay/Shifting/Single         	    1000	    138216 ns/op	       384.0 batches/op	         0 drops/op	        50.04 hits/op	       334.0 loads/op	       384.0 requests/op	   22099 B/op	      98 allocs/op
+8	BenchmarkLoadLimited-2   	      64	   5136629 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   14077 B/op	     135 allocs/op
+8	BenchmarkLoadDistinct-2   	      64	   1373398 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12973 B/op	     119 allocs/op
+8	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	        94.44 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	        78.51 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	       135.6 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	       164.4 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       223.1 ns/op	         0.0000160 batches/op	         0.9995 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       141.7 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       261.3 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       389.2 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	       201.9 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	       123.1 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       124.5 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       232.9 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       480.3 ns/op	         0.0000360 batches/op	         0.9989 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       355.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       584.6 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       869.9 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	     96390 ns/op	         1.623 batches/op	       340.1 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22670 B/op	      93 allocs/op
+8	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	    106092 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22104 B/op	     114 allocs/op
+8	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    167176 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22654 B/op	      93 allocs/op
+8	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    144926 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21870 B/op	      93 allocs/op
+8	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    117106 ns/op	         1.859 batches/op	       334.4 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22670 B/op	      93 allocs/op
+8	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	    103455 ns/op	       384.0 batches/op	         0 drops/op	        48.13 hits/op	       335.9 loads/op	       384.0 requests/op	   23454 B/op	     138 allocs/op
+8	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    151918 ns/op	        12.00 batches/op	         0 drops/op	        49.95 hits/op	       334.0 loads/op	       384.0 requests/op	   22899 B/op	      97 allocs/op
+8	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    156970 ns/op	       384.0 batches/op	         0 drops/op	        50.07 hits/op	       333.9 loads/op	       384.0 requests/op	   22088 B/op	      97 allocs/op
+8	BenchmarkLoadLimited 	      64	   5201587 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+8	BenchmarkLoadDistinct 	      64	   1270184 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12229 B/op	     116 allocs/op
+8	BenchmarkReadLocks/Table/Hot/16         	 1500000	        84.11 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Table/Hot/1         	 1500000	       103.9 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	       117.7 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	       117.7 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Hot/Drop         	 1000000	        98.57 ns/op	         0.0000060 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Hot/Sync         	 1000000	       118.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Hot/Batch         	 1000000	       160.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Hot/Single         	 1000000	       319.4 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	        74.79 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        78.93 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	        94.28 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	        92.36 ns/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       120.1 ns/op	         0.0000060 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       169.2 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       238.2 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+8	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       459.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReplay/Shifting/Sync         	    1000	    116249 ns/op	       384.0 batches/op	         0 drops/op	        48.13 hits/op	       335.9 loads/op	       384.0 requests/op	   23501 B/op	     139 allocs/op
+9	BenchmarkPolicyReplay/Shifting/Single         	    1000	    124617 ns/op	       384.0 batches/op	         0 drops/op	        50.02 hits/op	       334.0 loads/op	       384.0 requests/op	   22098 B/op	      98 allocs/op
+9	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     82840 ns/op	         1.001 batches/op	       352.0 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+9	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    108111 ns/op	        12.00 batches/op	         0 drops/op	        50.01 hits/op	       334.0 loads/op	       384.0 requests/op	   22880 B/op	      97 allocs/op
+9	BenchmarkLoadDistinct-2   	      64	   1326378 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12994 B/op	     119 allocs/op
+9	BenchmarkLoadLimited-2   	      64	   4917216 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13995 B/op	     135 allocs/op
+9	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	        90.80 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	        63.64 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	       123.5 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	       145.4 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       117.3 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       342.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       131.1 ns/op	         0.0000110 batches/op	         0.9997 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       208.0 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	        80.26 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	        59.99 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       139.8 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       163.4 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       279.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	      1038 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       284.0 ns/op	         0.0000210 batches/op	         0.9994 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       991.7 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	    119996 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22056 B/op	     113 allocs/op
+9	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    154592 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21870 B/op	      93 allocs/op
+9	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	     91748 ns/op	         1.257 batches/op	       347.1 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22652 B/op	      93 allocs/op
+9	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    137641 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22657 B/op	      93 allocs/op
+9	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	    121662 ns/op	       384.0 batches/op	         0 drops/op	        48.15 hits/op	       335.9 loads/op	       384.0 requests/op	   23485 B/op	     139 allocs/op
+9	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    162347 ns/op	       384.0 batches/op	         0 drops/op	        50.08 hits/op	       333.9 loads/op	       384.0 requests/op	   22094 B/op	      97 allocs/op
+9	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    122082 ns/op	         1.791 batches/op	       334.6 drops/op	        48.01 hits/op	       336.0 loads/op	       384.0 requests/op	   22668 B/op	      93 allocs/op
+9	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    152855 ns/op	        12.00 batches/op	         0 drops/op	        49.87 hits/op	       334.1 loads/op	       384.0 requests/op	   22898 B/op	      97 allocs/op
+9	BenchmarkLoadDistinct 	      64	   1280594 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12229 B/op	     116 allocs/op
+9	BenchmarkLoadLimited 	      64	   4995635 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+9	BenchmarkReadLocks/Table/Hot/1         	 1500000	        58.86 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Table/Hot/16         	 1500000	        58.11 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        72.78 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	       128.2 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Hot/Sync         	 1000000	       203.6 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Hot/Single         	 1000000	       349.7 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Hot/Drop         	 1000000	       125.6 ns/op	         0.0000070 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Hot/Batch         	 1000000	       227.8 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        91.27 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	       109.7 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	        92.79 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	        87.34 ns/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       158.9 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       429.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       148.8 ns/op	         0.0000080 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       304.4 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+9	BenchmarkPolicyReplay/Reuse/Sync         	    1000	     87293 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22096 B/op	     114 allocs/op
+9	BenchmarkPolicyReplay/Reuse/Single         	    1000	    115692 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21863 B/op	      93 allocs/op
+9	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     68985 ns/op	         1.001 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+9	BenchmarkPolicyReplay/Reuse/Batch         	    1000	    103334 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+10	BenchmarkLoadLimited-2   	      64	   4977936 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   14100 B/op	     135 allocs/op
+10	BenchmarkLoadDistinct-2   	      64	   1320664 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12878 B/op	     119 allocs/op
+10	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	        83.94 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	        74.18 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	       115.5 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	       109.5 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       355.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       188.5 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       125.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       101.2 ns/op	         0.0000110 batches/op	         0.9997 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	       111.0 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	       134.5 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       153.0 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       139.0 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       805.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       546.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       342.2 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       343.5 ns/op	         0.0000270 batches/op	         0.9992 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    139448 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21871 B/op	      93 allocs/op
+10	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    131047 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22657 B/op	      93 allocs/op
+10	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	     78971 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22120 B/op	     114 allocs/op
+10	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	     91695 ns/op	         1.527 batches/op	       342.1 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22669 B/op	      93 allocs/op
+10	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    162586 ns/op	       384.0 batches/op	         0 drops/op	        50.08 hits/op	       333.9 loads/op	       384.0 requests/op	   22091 B/op	      97 allocs/op
+10	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    143737 ns/op	        12.00 batches/op	         0 drops/op	        49.93 hits/op	       334.1 loads/op	       384.0 requests/op	   22899 B/op	      97 allocs/op
+10	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	     85560 ns/op	       384.0 batches/op	         0 drops/op	        48.13 hits/op	       335.9 loads/op	       384.0 requests/op	   23477 B/op	     139 allocs/op
+10	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    107494 ns/op	         1.887 batches/op	       333.8 drops/op	        48.01 hits/op	       336.0 loads/op	       384.0 requests/op	   22672 B/op	      93 allocs/op
+10	BenchmarkLoadLimited 	      64	   4765637 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+10	BenchmarkLoadDistinct 	      64	   1223972 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12229 B/op	     116 allocs/op
+10	BenchmarkReadLocks/Table/Hot/16         	 1500000	        54.45 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Table/Hot/1         	 1500000	        53.42 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	        68.57 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        70.19 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Hot/Single         	 1000000	       262.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Hot/Batch         	 1000000	       160.8 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Hot/Sync         	 1000000	       103.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Hot/Drop         	 1000000	        86.75 ns/op	         0.0000060 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	        81.47 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        72.13 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	        87.49 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	        84.70 ns/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       609.6 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       306.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       157.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       158.4 ns/op	         0.0000080 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+10	BenchmarkPolicyReplay/Reuse/Single         	    1000	     99091 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21864 B/op	      94 allocs/op
+10	BenchmarkPolicyReplay/Reuse/Batch         	    1000	     91673 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+10	BenchmarkPolicyReplay/Reuse/Sync         	    1000	     79716 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22068 B/op	     114 allocs/op
+10	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     60700 ns/op	         1.004 batches/op	       351.9 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+10	BenchmarkPolicyReplay/Shifting/Single         	    1000	    108309 ns/op	       384.0 batches/op	         0 drops/op	        50.05 hits/op	       334.0 loads/op	       384.0 requests/op	   22096 B/op	      98 allocs/op
+10	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    101982 ns/op	        12.00 batches/op	         0 drops/op	        50.00 hits/op	       334.0 loads/op	       384.0 requests/op	   22875 B/op	      97 allocs/op
+10	BenchmarkPolicyReplay/Shifting/Sync         	    1000	    106003 ns/op	       384.0 batches/op	         0 drops/op	        48.15 hits/op	       335.9 loads/op	       384.0 requests/op	   23470 B/op	     139 allocs/op
+10	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     77710 ns/op	         1.000 batches/op	       352.0 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+11	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	        68.72 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	        63.05 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	       163.7 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	        84.23 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       176.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       280.1 ns/op	         0.0000230 batches/op	         0.9993 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       321.4 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       158.4 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	       157.3 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	        97.99 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       123.8 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       176.8 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       444.9 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       272.2 ns/op	         0.0000160 batches/op	         0.9995 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       691.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       508.8 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    135750 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22659 B/op	      93 allocs/op
+11	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	     87847 ns/op	         1.596 batches/op	       340.7 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22661 B/op	      93 allocs/op
+11	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    140828 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21870 B/op	      93 allocs/op
+11	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	     81538 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22094 B/op	     114 allocs/op
+11	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    135056 ns/op	        12.00 batches/op	         0 drops/op	        49.90 hits/op	       334.1 loads/op	       384.0 requests/op	   22897 B/op	      97 allocs/op
+11	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    105709 ns/op	         1.845 batches/op	       334.8 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22668 B/op	      93 allocs/op
+11	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    138136 ns/op	       384.0 batches/op	         0 drops/op	        50.06 hits/op	       333.9 loads/op	       384.0 requests/op	   22082 B/op	      97 allocs/op
+11	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	     94562 ns/op	       384.0 batches/op	         0 drops/op	        48.13 hits/op	       335.9 loads/op	       384.0 requests/op	   23480 B/op	     139 allocs/op
+11	BenchmarkLoadDistinct 	      64	   1330241 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12229 B/op	     116 allocs/op
+11	BenchmarkLoadLimited 	      64	   4895127 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+11	BenchmarkReadLocks/Table/Hot/1         	 1500000	        55.59 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Table/Hot/16         	 1500000	        53.93 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        63.66 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	        72.04 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Hot/Batch         	 1000000	       163.6 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Hot/Drop         	 1000000	        96.20 ns/op	         0.0000060 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Hot/Single         	 1000000	       260.9 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Hot/Sync         	 1000000	       107.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        93.64 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	        78.86 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	        97.81 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	        91.57 ns/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       236.0 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       128.8 ns/op	         0.0000080 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       579.6 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       193.7 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+11	BenchmarkPolicyReplay/Reuse/Batch         	    1000	    101345 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+11	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     93020 ns/op	         1.002 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+11	BenchmarkPolicyReplay/Reuse/Single         	    1000	    147123 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21863 B/op	      93 allocs/op
+11	BenchmarkPolicyReplay/Reuse/Sync         	    1000	    103013 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22108 B/op	     114 allocs/op
+11	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    188135 ns/op	        12.00 batches/op	         0 drops/op	        50.00 hits/op	       334.0 loads/op	       384.0 requests/op	   22874 B/op	      97 allocs/op
+11	BenchmarkPolicyReplay/Shifting/Drop         	    1000	    139000 ns/op	         1.013 batches/op	       351.7 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+11	BenchmarkPolicyReplay/Shifting/Single         	    1000	    179002 ns/op	       384.0 batches/op	         0 drops/op	        50.03 hits/op	       334.0 loads/op	       384.0 requests/op	   22098 B/op	      98 allocs/op
+11	BenchmarkPolicyReplay/Shifting/Sync         	    1000	    125152 ns/op	       384.0 batches/op	         0 drops/op	        48.12 hits/op	       335.9 loads/op	       384.0 requests/op	   23461 B/op	     138 allocs/op
+11	BenchmarkLoadDistinct-2   	      64	   1363485 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12933 B/op	     119 allocs/op
+11	BenchmarkLoadLimited-2   	      64	   4983474 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   14067 B/op	     135 allocs/op
+12	BenchmarkReadLocks/Lifecycle/Hot/16-2         	 1500000	       119.9 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Lifecycle/Hot/1-2         	 1500000	        92.89 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Hot/Drop-2         	 1000000	       169.7 ns/op	         0.0000110 batches/op	         0.9997 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Hot/Sync-2         	 1000000	       122.5 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Hot/Batch-2         	 1000000	       205.1 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Hot/Single-2         	 1000000	       316.9 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Table/Disjoint/16-2         	 1500000	        77.26 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Table/Disjoint/1-2         	 1500000	        79.70 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Lifecycle/Disjoint/16-2         	 1500000	       137.4 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Lifecycle/Disjoint/1-2         	 1500000	       147.8 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Disjoint/Drop-2         	 1000000	       224.1 ns/op	         0.0000210 batches/op	         0.9994 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Disjoint/Sync-2         	 1000000	       319.5 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Disjoint/Batch-2         	 1000000	       413.1 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Disjoint/Single-2         	 1000000	       789.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReplay/Reuse/Drop-2         	    1000	     89463 ns/op	         1.610 batches/op	       340.8 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22664 B/op	      93 allocs/op
+12	BenchmarkPolicyReplay/Reuse/Sync-2         	    1000	     74775 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22095 B/op	     114 allocs/op
+12	BenchmarkPolicyReplay/Reuse/Batch-2         	    1000	    133232 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22658 B/op	      93 allocs/op
+12	BenchmarkPolicyReplay/Reuse/Single-2         	    1000	    127742 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21870 B/op	      93 allocs/op
+12	BenchmarkPolicyReplay/Shifting/Drop-2         	    1000	    115350 ns/op	         1.873 batches/op	       334.1 drops/op	        48.02 hits/op	       336.0 loads/op	       384.0 requests/op	   22671 B/op	      93 allocs/op
+12	BenchmarkPolicyReplay/Shifting/Sync-2         	    1000	    104431 ns/op	       384.0 batches/op	         0 drops/op	        48.14 hits/op	       335.9 loads/op	       384.0 requests/op	   23463 B/op	     138 allocs/op
+12	BenchmarkPolicyReplay/Shifting/Batch-2         	    1000	    191807 ns/op	        12.00 batches/op	         0 drops/op	        49.83 hits/op	       334.2 loads/op	       384.0 requests/op	   22932 B/op	      97 allocs/op
+12	BenchmarkPolicyReplay/Shifting/Single-2         	    1000	    227648 ns/op	       384.0 batches/op	         0 drops/op	        50.08 hits/op	       333.9 loads/op	       384.0 requests/op	   22094 B/op	      97 allocs/op
+12	BenchmarkLoadLimited 	      64	   4881586 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   13330 B/op	     133 allocs/op
+12	BenchmarkLoadDistinct 	      64	   1271207 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   12229 B/op	     116 allocs/op
+12	BenchmarkReadLocks/Table/Hot/16         	 1500000	        54.97 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Table/Hot/1         	 1500000	        54.29 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Lifecycle/Hot/16         	 1500000	        75.17 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Lifecycle/Hot/1         	 1500000	        82.98 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Hot/Drop         	 1000000	        89.98 ns/op	         0.0000060 batches/op	         0.9998 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Hot/Sync         	 1000000	       106.7 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Hot/Batch         	 1000000	       174.4 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Hot/Single         	 1000000	       192.1 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Table/Disjoint/16         	 1500000	       101.8 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Table/Disjoint/1         	 1500000	        95.65 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Lifecycle/Disjoint/16         	 1500000	       109.8 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Lifecycle/Disjoint/1         	 1500000	       102.8 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Disjoint/Drop         	 1000000	       165.5 ns/op	         0.0000100 batches/op	         0.9997 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Disjoint/Sync         	 1000000	       173.0 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Disjoint/Batch         	 1000000	       243.8 ns/op	         0.03125 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReads/Disjoint/Single         	 1000000	       415.6 ns/op	         1.000 batches/op	         0 drops/op	       0 B/op	       0 allocs/op
+12	BenchmarkPolicyReplay/Reuse/Drop         	    1000	     71788 ns/op	         1.000 batches/op	       352.0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+12	BenchmarkPolicyReplay/Reuse/Sync         	    1000	    100568 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22101 B/op	     114 allocs/op
+12	BenchmarkPolicyReplay/Reuse/Batch         	    1000	    106244 ns/op	        12.00 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   22649 B/op	      93 allocs/op
+12	BenchmarkPolicyReplay/Reuse/Single         	    1000	     99955 ns/op	       384.0 batches/op	         0 drops/op	       240.0 hits/op	       144.0 loads/op	       384.0 requests/op	   21865 B/op	      94 allocs/op
+12	BenchmarkPolicyReplay/Shifting/Drop         	    1000	     73685 ns/op	         1.001 batches/op	       352.0 drops/op	        48.00 hits/op	       336.0 loads/op	       384.0 requests/op	   22648 B/op	      93 allocs/op
+12	BenchmarkPolicyReplay/Shifting/Sync         	    1000	     91507 ns/op	       384.0 batches/op	         0 drops/op	        48.13 hits/op	       335.9 loads/op	       384.0 requests/op	   23450 B/op	     138 allocs/op
+12	BenchmarkPolicyReplay/Shifting/Batch         	    1000	    105180 ns/op	        12.00 batches/op	         0 drops/op	        50.01 hits/op	       334.0 loads/op	       384.0 requests/op	   22876 B/op	      97 allocs/op
+12	BenchmarkPolicyReplay/Shifting/Single         	    1000	    122148 ns/op	       384.0 batches/op	         0 drops/op	        50.05 hits/op	       334.0 loads/op	       384.0 requests/op	   22099 B/op	      98 allocs/op
+12	BenchmarkLoadLimited-2   	      64	   4965405 ns/op	         8.000 callers/op	         2.000 peak-loads/op	   14107 B/op	     136 allocs/op
+12	BenchmarkLoadDistinct-2   	      64	   1306657 ns/op	         8.000 callers/op	         8.000 peak-loads/op	   13004 B/op	     119 allocs/op
+12	BenchmarkReadLocks/Table/Hot/16-2         	 1500000	        60.10 ns/op	       0 B/op	       0 allocs/op
+12	BenchmarkReadLocks/Table/Hot/1-2         	 1500000	       102.4 ns/op	       0 B/op	       0 allocs/op

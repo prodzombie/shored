@@ -288,6 +288,42 @@ func TestL2PromotionCannotUndoMutation(t *testing.T) {
 	}
 }
 
+type blockedDelete struct {
+	*memoryStore
+	*gate
+}
+
+func (s *blockedDelete) Delete(ctx context.Context, key string) error {
+	close(s.started)
+	<-s.release
+	return s.memoryStore.Delete(ctx, key)
+}
+
+func TestL2SkipsPendingInvalidation(t *testing.T) {
+	ctx := context.Background()
+	store := &blockedDelete{&memoryStore{}, newGate()}
+	c := shored.New[int](shored.WithL2(store))
+	if err := c.Set(ctx, "k", 42); err != nil {
+		t.Fatal(err)
+	}
+	deleted := make(chan error, 1)
+	go func() { deleted <- c.Delete(ctx, "k") }()
+	receive(t, store.started, "remote delete")
+	if v, ok, err := c.Get(ctx, "k"); err != nil || ok {
+		t.Errorf("Get during delete = (%d, %t, %v), want a miss", v, ok, err)
+	}
+	if v, err := c.GetOrLoad(ctx, "k", failingLoader); err != errDatabaseDown {
+		t.Errorf("GetOrLoad during delete = (%d, %v), want the loader's error", v, err)
+	}
+	close(store.release)
+	if err := receive(t, deleted, "delete completion"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := c.Get(ctx, "k"); err != nil || ok {
+		t.Errorf("hit after deletion = %t, error %v", ok, err)
+	}
+}
+
 func TestL2PromotionKeepsDeadline(t *testing.T) {
 	type item struct{ Name string }
 	ctx := context.Background()

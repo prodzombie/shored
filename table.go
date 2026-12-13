@@ -234,6 +234,12 @@ func (t *table[V]) enqueue(key string) publication {
 	return w
 }
 
+func (t *table[V]) writing(key string) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.writes[key] != nil
+}
+
 func (t *table[V]) published(key string, w publication) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

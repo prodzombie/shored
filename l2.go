@@ -44,6 +44,11 @@ func (c *Cache[V]) publish(ctx context.Context, key string, w publication, e *en
 }
 
 func (c *Cache[V]) readL2(ctx context.Context, key string) (entry[V], bool, error) {
+	// A local write can already be visible while the store still
+	// contains the previous value. Treat it as unavailable until caught up.
+	if c.table.writing(key) {
+		return entry[V]{}, false, nil
+	}
 	remote, ok, err := c.l2.Get(ctx, key)
 	if err != nil || !ok || remote.ExpiresAt.Before(c.clock.Now()) {
 		return entry[V]{}, false, err

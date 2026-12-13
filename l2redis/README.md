@@ -57,14 +57,20 @@ and promote a fresh entry with its original deadlines.
 
 Overlapping `Get` calls for the same key share one lookup within a cache.
 The first caller supplies context values. Each caller can stop waiting
-by canceling its own context and receives a miss in that case. The last
-caller to leave cancels the lookup. `Close` cancels outstanding reads.
-A failed lookup reports one `L2Error`, and each caller records its own
-hit or miss. A later call can retry a miss.
+by canceling its own context and receives a miss in that case. If all
+callers leave, Shored cancels the lookup started by `Get`. A later call
+can retry a miss.
 
 Concurrent `GetOrLoad` misses share a separate versioned lookup and any
 source load within the node. A plain `Get` never reserves a missing key.
 Both methods can join an ongoing refresh started by a peer's message.
+The cache owns that refresh, so it continues if all waiting callers leave.
+
+A failed shared read reports one `L2Error`. Each `Get` records its own hit
+or miss. Deliberate cancellation of a shared read by the last caller
+or by `Close` produces no error event. `Close` requests cancellation of
+outstanding reads and stops retries. Wait for `Done` before closing
+the Redis client, as a read can take time to return after cancellation.
 
 The adapter [runs a script](https://redis.io/docs/latest/develop/programmability/eval-intro/)
 to change the key and publish its action and identity together. No value

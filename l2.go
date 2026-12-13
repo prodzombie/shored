@@ -22,6 +22,9 @@ type L2Entry struct {
 // L2Store holds entries shared by caches using the same key space and
 // JSON value type. Implementations must be safe for concurrent calls and
 // respect context cancellation. Get reports an absent key with false, nil.
+// The cache runs shared Get lookups and backplane reads on its own
+// goroutines. If a store or decoder panics or exits either read without
+// returning, waiting readers see a miss and L2Error reports the failure.
 type L2Store interface {
 	Get(ctx context.Context, key string) (L2Entry, bool, error)
 	Set(ctx context.Context, key string, e L2Entry) error

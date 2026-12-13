@@ -93,8 +93,12 @@ instantaneous loads and invalid scales do not enable XFetch.
 ## Sharing values between caches
 
 `shored.WithL2(store)` adds a best-effort shared cache to local storage.
-Fresh reads stay local. On a miss, a shared hit keeps the writer's
-absolute deadline. Use the [Redis adapter](l2redis/README.md) for
+Fresh reads stay local. Concurrent `Get` calls missing the same key
+[share one L2 lookup](benchmarks/README.md#sharing-cold-redis-reads)
+within a cache. A hit keeps the writer's absolute deadline. A miss
+leaves the next caller free to retry.
+
+Use the [Redis adapter](l2redis/README.md) for
 conditional loader writes and selective refresh through Pub/Sub.
 Notifications may be lost, so a peer can retain a value until expiry.
 

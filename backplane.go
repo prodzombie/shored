@@ -31,12 +31,10 @@ type L2Backplane interface {
 	Expire(ctx context.Context, key string) error
 }
 
-func (c *Cache[V]) listen(bus L2Backplane) {
-	ctx, cancel := context.WithCancel(context.Background())
+func (c *Cache[V]) listen(ctx context.Context, bus L2Backplane) {
 	// Complete the first subscription before New returns so the next
 	// write can already reach this node.
 	messages, err := bus.Subscribe(ctx)
-	c.stopListening = cancel
 	c.hold()
 	go func() {
 		defer c.leaveCall()
@@ -70,7 +68,7 @@ func (c *Cache[V]) listen(bus L2Backplane) {
 func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if p := t.promotions[msg.Key]; msg.Action == L2Set && p != nil && p.pending != nil {
+	if p := t.promotions[msg.Key]; msg.Action == L2Set && p != nil && p.fromPeer() {
 		// The first read may already have captured the previous value.
 		// Keep its waiters and request one further read for the burst.
 		p.retry = true
@@ -89,9 +87,7 @@ func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
 	} else {
 		t.markStale(msg.Key)
 		if _, warm := t.entries[msg.Key]; warm && msg.Action == L2Set {
-			p := t.newPromotion(msg.Key)
-			p.pending = &syncRead[V]{done: make(chan struct{})}
-			return p
+			return t.newPromotion(msg.Key)
 		}
 	}
 	return nil
@@ -109,7 +105,7 @@ type syncRead[V any] struct {
 
 func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V]) {
 	defer c.leaveCall()
-	s := p.pending
+	s := &p.read
 	var failure error
 	for {
 		var version string

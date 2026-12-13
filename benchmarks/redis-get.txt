@@ -1,0 +1,107 @@
+Control e4626a9286bb0eb8a5d1ca2f1fcd5f1c442da85c
+Shared 582d54342337b1a062d5eec30f4528af4a55ec04
+go version go1.27.4 linux/amd64
+Redis server v=8.12.2 sha=00000000:1 malloc=jemalloc-5.3.0 bits=64 build=9da10cf61abc9a4
+model name	: AMD EPYC 9354P 32-Core Processor
+2026-12-13T09:29:28+00:00
+cpu.max 150000 100000
+nr_periods 5306600 nr_throttled 136831 throttled_usec 4762303940
+1	Control	BenchmarkRedisColdGet/1         	     200	     48349 ns/op	         1.000 callers/op	         1.000 reads/op	    1787 B/op	      16 allocs/op
+1	Control	BenchmarkRedisColdGet/64        	     200	   1820050 ns/op	        64.00 callers/op	        30.18 reads/op	   22693 B/op	     373 allocs/op
+1	Shared	BenchmarkRedisColdGet/1         	     200	     68792 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+1	Shared	BenchmarkRedisColdGet/64        	     200	    328420 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+1	Shared	BenchmarkRedisColdGet/1-2 	     200	    140336 ns/op	         1.000 callers/op	         1.000 reads/op	    2320 B/op	      22 allocs/op
+1	Shared	BenchmarkRedisColdGet/64-2         	     200	    283228 ns/op	        64.00 callers/op	         1.000 reads/op	    2452 B/op	      23 allocs/op
+1	Control	BenchmarkRedisColdGet/1-2 	     200	     68728 ns/op	         1.000 callers/op	         1.000 reads/op	    1789 B/op	      16 allocs/op
+1	Control	BenchmarkRedisColdGet/64-2         	     200	   3633673 ns/op	        64.00 callers/op	        59.27 reads/op	   43979 B/op	     730 allocs/op
+2	Shared	BenchmarkRedisColdGet/1         	     200	     73181 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+2	Shared	BenchmarkRedisColdGet/64        	     200	    318445 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+2	Control	BenchmarkRedisColdGet/1         	     200	     57602 ns/op	         1.000 callers/op	         1.000 reads/op	    1787 B/op	      16 allocs/op
+2	Control	BenchmarkRedisColdGet/64        	     200	   1215464 ns/op	        64.00 callers/op	        24.86 reads/op	   19460 B/op	     309 allocs/op
+2	Control	BenchmarkRedisColdGet/1-2 	     200	     70554 ns/op	         1.000 callers/op	         1.000 reads/op	    1790 B/op	      16 allocs/op
+2	Control	BenchmarkRedisColdGet/64-2         	     200	   3869654 ns/op	        64.00 callers/op	        55.50 reads/op	   41639 B/op	     684 allocs/op
+2	Shared	BenchmarkRedisColdGet/1-2 	     200	    351434 ns/op	         1.000 callers/op	         1.000 reads/op	    2312 B/op	      22 allocs/op
+2	Shared	BenchmarkRedisColdGet/64-2         	     200	    622785 ns/op	        64.00 callers/op	         1.000 reads/op	    2462 B/op	      23 allocs/op
+3	Control	BenchmarkRedisColdGet/1         	     200	    160869 ns/op	         1.000 callers/op	         1.000 reads/op	    1787 B/op	      16 allocs/op
+3	Control	BenchmarkRedisColdGet/64        	     200	   2938387 ns/op	        64.00 callers/op	        27.95 reads/op	   21356 B/op	     347 allocs/op
+3	Shared	BenchmarkRedisColdGet/1         	     200	    276672 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+3	Shared	BenchmarkRedisColdGet/64        	     200	    284240 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+3	Shared	BenchmarkRedisColdGet/1-2 	     200	    244494 ns/op	         1.000 callers/op	         1.000 reads/op	    2310 B/op	      22 allocs/op
+3	Shared	BenchmarkRedisColdGet/64-2         	     200	    453602 ns/op	        64.00 callers/op	         1.000 reads/op	    2486 B/op	      23 allocs/op
+3	Control	BenchmarkRedisColdGet/1-2 	     200	     69526 ns/op	         1.000 callers/op	         1.000 reads/op	    1789 B/op	      16 allocs/op
+3	Control	BenchmarkRedisColdGet/64-2         	     200	   2698917 ns/op	        64.00 callers/op	        54.23 reads/op	   40925 B/op	     670 allocs/op
+4	Shared	BenchmarkRedisColdGet/1         	     200	    306427 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+4	Shared	BenchmarkRedisColdGet/64        	     200	    378784 ns/op	        64.00 callers/op	         1.000 reads/op	    2379 B/op	      22 allocs/op
+4	Control	BenchmarkRedisColdGet/1         	     200	    227026 ns/op	         1.000 callers/op	         1.000 reads/op	    1787 B/op	      16 allocs/op
+4	Control	BenchmarkRedisColdGet/64        	     200	   1723288 ns/op	        64.00 callers/op	        35.78 reads/op	   26034 B/op	     440 allocs/op
+4	Control	BenchmarkRedisColdGet/1-2 	     200	    203531 ns/op	         1.000 callers/op	         1.000 reads/op	    1791 B/op	      16 allocs/op
+4	Control	BenchmarkRedisColdGet/64-2         	     200	   2457551 ns/op	        64.00 callers/op	        53.50 reads/op	   40413 B/op	     660 allocs/op
+4	Shared	BenchmarkRedisColdGet/1-2 	     200	    101586 ns/op	         1.000 callers/op	         1.000 reads/op	    2312 B/op	      22 allocs/op
+4	Shared	BenchmarkRedisColdGet/64-2         	     200	    398791 ns/op	        64.00 callers/op	         1.000 reads/op	    2449 B/op	      23 allocs/op
+5	Control	BenchmarkRedisColdGet/1         	     200	     53784 ns/op	         1.000 callers/op	         1.000 reads/op	    1787 B/op	      16 allocs/op
+5	Control	BenchmarkRedisColdGet/64        	     200	   1725735 ns/op	        64.00 callers/op	        30.45 reads/op	   22850 B/op	     376 allocs/op
+5	Shared	BenchmarkRedisColdGet/1         	     200	     52606 ns/op	         1.000 callers/op	         1.000 reads/op	    2308 B/op	      22 allocs/op
+5	Shared	BenchmarkRedisColdGet/64        	     200	    171167 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+5	Shared	BenchmarkRedisColdGet/1-2 	     200	     93228 ns/op	         1.000 callers/op	         1.000 reads/op	    2319 B/op	      22 allocs/op
+5	Shared	BenchmarkRedisColdGet/64-2         	     200	    241978 ns/op	        64.00 callers/op	         1.000 reads/op	    2451 B/op	      23 allocs/op
+5	Control	BenchmarkRedisColdGet/1-2 	     200	     77194 ns/op	         1.000 callers/op	         1.000 reads/op	    1789 B/op	      16 allocs/op
+5	Control	BenchmarkRedisColdGet/64-2         	     200	   2089282 ns/op	        64.00 callers/op	        47.80 reads/op	   36989 B/op	     592 allocs/op
+6	Shared	BenchmarkRedisColdGet/1         	     200	     62292 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+6	Shared	BenchmarkRedisColdGet/64        	     200	    302539 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+6	Control	BenchmarkRedisColdGet/1         	     200	     51258 ns/op	         1.000 callers/op	         1.000 reads/op	    1787 B/op	      16 allocs/op
+6	Control	BenchmarkRedisColdGet/64        	     200	   1001219 ns/op	        64.00 callers/op	        17.48 reads/op	   15068 B/op	     221 allocs/op
+6	Control	BenchmarkRedisColdGet/1-2 	     200	     70377 ns/op	         1.000 callers/op	         1.000 reads/op	    1789 B/op	      16 allocs/op
+6	Control	BenchmarkRedisColdGet/64-2         	     200	   3031767 ns/op	        64.00 callers/op	        53.30 reads/op	   40358 B/op	     659 allocs/op
+6	Shared	BenchmarkRedisColdGet/1-2 	     200	    226321 ns/op	         1.000 callers/op	         1.000 reads/op	    2313 B/op	      22 allocs/op
+6	Shared	BenchmarkRedisColdGet/64-2         	     200	    274167 ns/op	        64.00 callers/op	         1.000 reads/op	    2461 B/op	      23 allocs/op
+7	Control	BenchmarkRedisColdGet/1         	     200	     45282 ns/op	         1.000 callers/op	         1.000 reads/op	    1787 B/op	      16 allocs/op
+7	Control	BenchmarkRedisColdGet/64        	     200	   1194562 ns/op	        64.00 callers/op	        23.12 reads/op	   18419 B/op	     288 allocs/op
+7	Shared	BenchmarkRedisColdGet/1         	     200	     80302 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+7	Shared	BenchmarkRedisColdGet/64        	     200	    273170 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+7	Shared	BenchmarkRedisColdGet/1-2 	     200	    251305 ns/op	         1.000 callers/op	         1.000 reads/op	    2313 B/op	      22 allocs/op
+7	Shared	BenchmarkRedisColdGet/64-2         	     200	    450394 ns/op	        64.00 callers/op	         1.000 reads/op	    2454 B/op	      23 allocs/op
+7	Control	BenchmarkRedisColdGet/1-2 	     200	     68808 ns/op	         1.000 callers/op	         1.000 reads/op	    1789 B/op	      16 allocs/op
+7	Control	BenchmarkRedisColdGet/64-2         	     200	   2512432 ns/op	        64.00 callers/op	        43.91 reads/op	   34681 B/op	     546 allocs/op
+8	Shared	BenchmarkRedisColdGet/1         	     200	    127907 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+8	Shared	BenchmarkRedisColdGet/64        	     200	    285590 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+8	Control	BenchmarkRedisColdGet/1         	     200	     52891 ns/op	         1.000 callers/op	         1.000 reads/op	    1787 B/op	      16 allocs/op
+8	Control	BenchmarkRedisColdGet/64        	     200	   3822876 ns/op	        64.00 callers/op	        31.43 reads/op	   23409 B/op	     388 allocs/op
+8	Control	BenchmarkRedisColdGet/1-2 	     200	    280489 ns/op	         1.000 callers/op	         1.000 reads/op	    1789 B/op	      16 allocs/op
+8	Control	BenchmarkRedisColdGet/64-2         	     200	   5279834 ns/op	        64.00 callers/op	        55.98 reads/op	   42005 B/op	     691 allocs/op
+8	Shared	BenchmarkRedisColdGet/1-2 	     200	    121684 ns/op	         1.000 callers/op	         1.000 reads/op	    2316 B/op	      22 allocs/op
+8	Shared	BenchmarkRedisColdGet/64-2         	     200	    355913 ns/op	        64.00 callers/op	         1.000 reads/op	    2459 B/op	      23 allocs/op
+9	Control	BenchmarkRedisColdGet/1         	     200	    196956 ns/op	         1.000 callers/op	         1.000 reads/op	    1787 B/op	      16 allocs/op
+9	Control	BenchmarkRedisColdGet/64        	     200	   1635032 ns/op	        64.00 callers/op	        30.41 reads/op	   22798 B/op	     376 allocs/op
+9	Shared	BenchmarkRedisColdGet/1         	     200	     86434 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+9	Shared	BenchmarkRedisColdGet/64        	     200	    170710 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+9	Shared	BenchmarkRedisColdGet/1-2 	     200	    131481 ns/op	         1.000 callers/op	         1.000 reads/op	    2311 B/op	      22 allocs/op
+9	Shared	BenchmarkRedisColdGet/64-2         	     200	    295099 ns/op	        64.00 callers/op	         1.000 reads/op	    2449 B/op	      23 allocs/op
+9	Control	BenchmarkRedisColdGet/1-2 	     200	     88995 ns/op	         1.000 callers/op	         1.000 reads/op	    1791 B/op	      16 allocs/op
+9	Control	BenchmarkRedisColdGet/64-2         	     200	   2422476 ns/op	        64.00 callers/op	        54.94 reads/op	   41473 B/op	     679 allocs/op
+10	Shared	BenchmarkRedisColdGet/1         	     200	     58481 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+10	Shared	BenchmarkRedisColdGet/64        	     200	    302469 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+10	Control	BenchmarkRedisColdGet/1         	     200	     70844 ns/op	         1.000 callers/op	         1.000 reads/op	    1788 B/op	      16 allocs/op
+10	Control	BenchmarkRedisColdGet/64        	     200	   1798447 ns/op	        64.00 callers/op	        36.20 reads/op	   26281 B/op	     445 allocs/op
+10	Control	BenchmarkRedisColdGet/1-2 	     200	     67878 ns/op	         1.000 callers/op	         1.000 reads/op	    1790 B/op	      16 allocs/op
+10	Control	BenchmarkRedisColdGet/64-2         	     200	   2532073 ns/op	        64.00 callers/op	        57.16 reads/op	   42598 B/op	     704 allocs/op
+10	Shared	BenchmarkRedisColdGet/1-2 	     200	    137980 ns/op	         1.000 callers/op	         1.000 reads/op	    2311 B/op	      22 allocs/op
+10	Shared	BenchmarkRedisColdGet/64-2         	     200	    499311 ns/op	        64.00 callers/op	         1.000 reads/op	    2486 B/op	      23 allocs/op
+11	Control	BenchmarkRedisColdGet/1         	     200	     82312 ns/op	         1.000 callers/op	         1.000 reads/op	    1788 B/op	      16 allocs/op
+11	Control	BenchmarkRedisColdGet/64        	     200	   2398220 ns/op	        64.00 callers/op	        28.25 reads/op	   21563 B/op	     350 allocs/op
+11	Shared	BenchmarkRedisColdGet/1         	     200	     95251 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+11	Shared	BenchmarkRedisColdGet/64        	     200	    347966 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+11	Shared	BenchmarkRedisColdGet/1-2 	     200	    129972 ns/op	         1.000 callers/op	         1.000 reads/op	    2317 B/op	      22 allocs/op
+11	Shared	BenchmarkRedisColdGet/64-2         	     200	    241296 ns/op	        64.00 callers/op	         1.000 reads/op	    2453 B/op	      23 allocs/op
+11	Control	BenchmarkRedisColdGet/1-2 	     200	     80124 ns/op	         1.000 callers/op	         1.000 reads/op	    1789 B/op	      16 allocs/op
+11	Control	BenchmarkRedisColdGet/64-2         	     200	   2604145 ns/op	        64.00 callers/op	        56.85 reads/op	   42501 B/op	     701 allocs/op
+12	Shared	BenchmarkRedisColdGet/1         	     200	     61513 ns/op	         1.000 callers/op	         1.000 reads/op	    2307 B/op	      22 allocs/op
+12	Shared	BenchmarkRedisColdGet/64        	     200	    272017 ns/op	        64.00 callers/op	         1.000 reads/op	    2378 B/op	      22 allocs/op
+12	Control	BenchmarkRedisColdGet/1         	     200	     58601 ns/op	         1.000 callers/op	         1.000 reads/op	    1787 B/op	      16 allocs/op
+12	Control	BenchmarkRedisColdGet/64        	     200	   1457768 ns/op	        64.00 callers/op	        24.12 reads/op	   19058 B/op	     301 allocs/op
+12	Control	BenchmarkRedisColdGet/1-2 	     200	    110831 ns/op	         1.000 callers/op	         1.000 reads/op	    1789 B/op	      16 allocs/op
+12	Control	BenchmarkRedisColdGet/64-2         	     200	   6464452 ns/op	        64.00 callers/op	        57.09 reads/op	   42722 B/op	     705 allocs/op
+12	Shared	BenchmarkRedisColdGet/1-2 	     200	    498435 ns/op	         1.000 callers/op	         1.000 reads/op	    2316 B/op	      22 allocs/op
+12	Shared	BenchmarkRedisColdGet/64-2         	     200	   1147321 ns/op	        64.00 callers/op	         1.000 reads/op	    2486 B/op	      23 allocs/op
+2026-12-13T09:29:49+00:00
+cpu.max 150000 100000
+nr_periods 5306807 nr_throttled 137037 throttled_usec 4771542186

@@ -1,12 +1,15 @@
 package l2redis_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,7 +20,7 @@ import (
 )
 
 // Start an isolated server with no TCP listener or persistent files.
-func server(t *testing.T) func() *redis.Client {
+func server(t testing.TB) func() *redis.Client {
 	t.Helper()
 	bin := os.Getenv("REDIS_SERVER")
 	if bin == "" {
@@ -31,13 +34,17 @@ func server(t *testing.T) func() *redis.Client {
 	socket := filepath.Join(dir, "r.sock")
 	cmd := exec.Command(bin, "--port", "0", "--unixsocket", socket,
 		"--dir", dir, "--save", "", "--appendonly", "no")
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	var logs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &logs, &logs
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		if t.Failed() {
+			t.Log(logs.String())
+		}
 	})
 	client := func() *redis.Client {
 		c := redis.NewClient(&redis.Options{Network: "unix", Addr: socket, MaxRetries: -1})
@@ -419,5 +426,104 @@ func TestRedisMalformedEntry(t *testing.T) {
 		if got, err := raw.Get(ctx, keys[0]).Result(); err != nil || got != data {
 			t.Errorf("replaced %q with %q, %v", data, got, err)
 		}
+	}
+}
+
+type countedReads struct {
+	*l2redis.Store
+	reads atomic.Int32
+}
+
+func (s *countedReads) Get(ctx context.Context, key string) (shored.L2Entry, bool, error) {
+	s.reads.Add(1)
+	return s.Store.Get(ctx, key)
+}
+
+func TestRedisConcurrentGet(t *testing.T) {
+	clients := server(t)
+	ctx := t.Context()
+	writer := l2redis.New(clients(), "shared-get")
+	if err := writer.Set(ctx, "k", shored.L2Entry{Value: []byte("42"), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	store := &countedReads{Store: l2redis.New(clients(), "shared-get")}
+	reader := cache[int](t, store)
+	const callers = 1000
+	var ready, finished sync.WaitGroup
+	start := make(chan struct{})
+	ready.Add(callers)
+	finished.Add(callers)
+	check := func() {
+		if v, ok, err := reader.Get(ctx, "k"); err != nil || !ok || v != 42 {
+			t.Errorf("Get = %d, %t, %v", v, ok, err)
+		}
+	}
+	for range callers {
+		go func() {
+			defer finished.Done()
+			ready.Done()
+			<-start
+			check()
+		}()
+	}
+	ready.Wait()
+	close(start)
+	finished.Wait()
+	check()
+	if n := store.reads.Load(); n != 1 {
+		t.Errorf("%d Redis lookups for %d callers and a local hit, want 1", n, callers)
+	}
+}
+
+type delayedRedisGet struct {
+	*l2redis.Store
+	read, release chan struct{}
+}
+
+func (s *delayedRedisGet) Get(ctx context.Context, key string) (shored.L2Entry, bool, error) {
+	e, ok, err := s.Store.Get(ctx, key)
+	select {
+	case s.read <- struct{}{}:
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+		}
+	default:
+	}
+	return e, ok, err
+}
+
+func TestRedisGetOverlapsVersionedLoad(t *testing.T) {
+	ctx := t.Context()
+	clients := server(t)
+	raw := clients()
+	store := &delayedRedisGet{l2redis.New(raw, "overlap"), make(chan struct{}, 1), make(chan struct{})}
+	c := cache[int](t, store)
+	done := make(chan bool, 1)
+	go func() {
+		_, ok, err := c.Get(ctx, "k")
+		done <- !ok && err == nil
+	}()
+	select {
+	case <-store.read:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ordinary Get did not read Redis")
+	}
+	if n, err := raw.DBSize(ctx).Result(); err != nil || n != 0 {
+		t.Errorf("ordinary Get left %d records: %v", n, err)
+	}
+	v, err := c.GetOrLoad(ctx, "k", func(context.Context) (int, error) { return 9, nil }, shored.WithTimeout(2*time.Second))
+	close(store.release)
+	if err != nil || v != 9 {
+		t.Fatalf("GetOrLoad = %d, %v", v, err)
+	}
+	if !<-done {
+		t.Error("original caller lost its miss")
+	}
+	if e, ok, err := store.Store.Get(ctx, "k"); err != nil || !ok || string(e.Value) != "9" {
+		t.Errorf("Redis = %s, %t, %v", e.Value, ok, err)
+	}
+	if got, ok, err := c.Get(ctx, "k"); err != nil || !ok || got != 9 {
+		t.Errorf("after delayed response = %d, %t, %v", got, ok, err)
 	}
 }

@@ -1,6 +1,7 @@
 package shored
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -53,31 +54,61 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 	return t.lookup(key)
 }
 
-// A Get has no run to supersede. Concurrent remote reads share a token
-// until a mutation removes it. No history is kept for idle keys.
+// One in-flight L2 read per key. A mutation retires the registration
+// without changing the answer for callers already waiting on it.
 type promotion[V any] struct {
+	read    syncRead[V]
 	readers int
-	pending *syncRead[V]
+	cancel  context.CancelFunc // A peer refresh belongs to the subscription, so this is nil.
 	retry   bool
 }
 
-func (t *table[V]) beginPromotion(key string) *promotion[V] {
+func (p *promotion[V]) fromPeer() bool { return p.cancel == nil }
+
+// A promotion may have finished since get. Recheck under the same lock
+// as joining, without recording a second access. Only the first reader
+// receives a context for starting the lookup.
+func (t *table[V]) beginPromotion(ctx context.Context, now time.Time, key string) (local entry[V], pending *promotion[V], start context.Context) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if e, ok := t.lookup(key); ok && e.isFresh(now) {
+		return e, nil, nil
+	}
 	if p := t.promotions[key]; p != nil {
-		if p.pending == nil {
+		if !p.fromPeer() {
 			p.readers++
 		}
-		return p
+		return local, p, nil
 	}
-	return t.newPromotion(key)
+	p := t.newPromotion(key)
+	readCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	p.cancel, p.readers = cancel, 1
+	return local, p, readCtx
+}
+
+// Unregister the last reader's lookup before canceling it. A later
+// caller may already be reading the same key after a mutation.
+func (t *table[V]) leavePromotion(key string, p *promotion[V]) {
+	if p.fromPeer() {
+		return
+	}
+	t.mu.Lock()
+	p.readers--
+	last := p.readers == 0
+	if last && t.promotions[key] == p {
+		delete(t.promotions, key)
+	}
+	t.mu.Unlock()
+	if last {
+		p.cancel()
+	}
 }
 
 func (t *table[V]) newPromotion(key string) *promotion[V] {
 	if t.promotions == nil {
 		t.promotions = make(map[string]*promotion[V])
 	}
-	p := &promotion[V]{readers: 1}
+	p := &promotion[V]{read: syncRead[V]{done: make(chan struct{})}}
 	t.promotions[key] = p
 	return p
 }
@@ -94,10 +125,7 @@ func (t *table[V]) finishPromotion(now time.Time, key string, p *promotion[V], e
 		p.retry = false
 		return true
 	}
-	p.readers--
-	if p.readers == 0 {
-		delete(t.promotions, key)
-	}
+	delete(t.promotions, key)
 	if found && e.isFresh(now) {
 		if old, ok := t.entries[key]; !ok || !old.isFresh(now) {
 			t.store(now, key, e, false)
@@ -193,8 +221,8 @@ func (t *table[V]) acquire(now time.Time, fresh *run[V], draw float64) (value V,
 		return value, false, r, false
 	}
 	fresh.asLoadOver(e, found)
-	if p := t.promotions[key]; p != nil {
-		fresh.pending = p.pending
+	if p := t.promotions[key]; p != nil && p.fromPeer() {
+		fresh.pending = &p.read
 	}
 	fresh.reg.waiters = 1
 	t.runs[key] = fresh

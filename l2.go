@@ -3,6 +3,7 @@ package shored
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -70,6 +71,42 @@ func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *en
 		return c.l2.(VersionedL2Store).SetIfVersion(ctx, key, remote, version)
 	}
 	return true, c.l2.Set(ctx, key, remote)
+}
+
+func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
+	if ctx.Err() != nil {
+		return entry[V]{}, false
+	}
+	local, p, readCtx := c.table.beginPromotion(ctx, c.clock.Now(), key)
+	if p == nil {
+		return local, true
+	}
+	if readCtx != nil {
+		// The first caller supplies context values. Its cancellation
+		// only ends its own wait, just like any other reader's.
+		c.hold()
+		go c.fetchForGet(readCtx, key, p)
+	}
+	select {
+	case <-p.read.done:
+		return p.read.entry, p.read.found
+	case <-ctx.Done():
+	case <-c.l2Done:
+	}
+	c.table.leavePromotion(key, p)
+	return entry[V]{}, false
+}
+
+func (c *Cache[V]) fetchForGet(ctx context.Context, key string, p *promotion[V]) {
+	defer c.leaveCall()
+	defer p.cancel()
+	e, ok, err := c.readL2(ctx, key, nil, nil)
+	c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
+	p.read.entry, p.read.found = e, ok
+	if err != nil && !errors.Is(err, ctx.Err()) {
+		c.emit.l2Error(ctx, key, "get", err)
+	}
+	close(p.read.done)
 }
 
 func (c *Cache[V]) readL2(ctx context.Context, key string, version *string, pending *syncRead[V]) (entry[V], bool, error) {

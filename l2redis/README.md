@@ -52,8 +52,18 @@ Shored records through the adapter.
 
 The first subscription attempt happens during cache construction. A fresh
 L1 read needs no network round trip. On a miss, `Get` and `GetOrLoad` try L2
-and promote a fresh entry with its original deadlines. Concurrent
-`GetOrLoad` misses share that read and any source load within the node.
+and promote a fresh entry with its original deadlines.
+
+Overlapping `Get` calls for the same key share one lookup within a cache.
+The first caller supplies context values. Each caller can stop waiting
+by canceling its own context and receives a miss in that case. The last
+caller to leave cancels the lookup. `Close` cancels outstanding reads.
+A failed lookup reports one `L2Error`, and each caller records its own
+hit or miss. A later call can retry a miss.
+
+Concurrent `GetOrLoad` misses share a separate versioned lookup and any
+source load within the node. A plain `Get` never reserves a missing key.
+Both methods can join an ongoing refresh started by a peer's message.
 
 The adapter [runs a script](https://redis.io/docs/latest/develop/programmability/eval-intro/)
 to change the key and publish its action and identity together. No value

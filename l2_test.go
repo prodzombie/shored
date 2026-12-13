@@ -475,3 +475,95 @@ func TestL2ExpiresDuringPromotion(t *testing.T) {
 		t.Errorf("local Get = %d, %t, %v; remote reads = %d", got, ok, err, store.reads.Load())
 	}
 }
+
+// Pause one caller between its initial lookup and its decision to use L2.
+type pausedClock struct {
+	*fakeclock.Clock
+	pause atomic.Bool
+	*gate
+}
+
+func (c *pausedClock) Now() time.Time {
+	if c.pause.Swap(false) {
+		close(c.started)
+		<-c.release
+	}
+	return c.Clock.Now()
+}
+
+func TestGetUsesInterveningPromotion(t *testing.T) {
+	ctx := t.Context()
+	clock := &pausedClock{Clock: fakeclock.New(time.Unix(1, 0)), gate: newGate()}
+	store := &memoryStore{}
+	c := shored.New[int](shored.WithL2(store), shored.WithClock(clock), shored.WithCapacity(1))
+	defer c.Close()
+	if err := c.Set(ctx, "k", 1, shored.WithTTL(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(ctx, "k", shored.L2Entry{Value: []byte("2"), ExpiresAt: clock.Now().Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		if v, ok, err := c.Get(ctx, "k"); err != nil || !ok || v != 2 {
+			t.Errorf("Get = %d, %t, %v", v, ok, err)
+		}
+	}
+	clock.pause.Store(true)
+	done := make(chan struct{})
+	go func() { defer close(done); check() }()
+	receive(t, clock.started, "old deadline check")
+	check()
+	close(clock.release)
+	receive(t, done, "second result")
+	if n := store.reads.Load(); n != 1 {
+		t.Errorf("issued %d reads for one promotion", n)
+	}
+}
+
+func TestAlreadyCanceledGetStaysLocal(t *testing.T) {
+	store := &memoryStore{}
+	c := shored.New[int](shored.WithL2(store))
+	if err := c.Set(t.Context(), "local", 7); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if v, ok, err := c.Get(ctx, "local"); err != nil || !ok || v != 7 {
+		t.Errorf("local Get = %d, %t, %v", v, ok, err)
+	}
+	if _, ok, err := c.Get(ctx, "cold"); err != nil || ok {
+		t.Errorf("cold Get = %t, %v", ok, err)
+	}
+	c.Close()
+	receive(t, c.Done(), "outstanding lookups")
+	if n := store.reads.Load(); n != 0 {
+		t.Errorf("canceled caller started %d L2 reads", n)
+	}
+}
+
+func TestAbandonedGetIsNotStoreFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store := &blockedRead{memoryStore: &memoryStore{}, gate: newGate()}
+	reports := make(chan error, 1)
+	c := shored.New[int](shored.WithL2(store), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		L2Error: func(_ context.Context, _ string, err error) { reports <- err },
+	}))
+	result := make(chan bool, 1)
+	go func() {
+		_, ok, err := c.Get(ctx, "k")
+		result <- !ok && err == nil
+	}()
+	receive(t, store.started, "store read")
+	cancel()
+	if !receive(t, result, "canceled Get") {
+		t.Error("canceled Get did not return a miss")
+	}
+	c.Close()
+	receive(t, c.Done(), "store read to return")
+	select {
+	case err := <-reports:
+		t.Errorf("unexpected store failure on cancellation: %v", err)
+	default:
+	}
+}

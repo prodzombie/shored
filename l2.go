@@ -42,15 +42,15 @@ func WithL2(store L2Store) Option {
 	return func(cfg *config) { cfg.l2 = store }
 }
 
-func (c *Cache[V]) invalidateL2(ctx context.Context, key string, w publication, action L2Action) error {
+func (c *Cache[V]) invalidateL2(ctx context.Context, key string, w publication, action L2Action) (op string, err error) {
 	if w.previous != nil {
 		<-w.previous
 	}
 	defer c.table.published(key, w)
 	if bus, ok := c.l2.(L2Backplane); ok && action == L2Expire {
-		return bus.Expire(ctx, key)
+		return "expire", bus.Expire(ctx, key)
 	}
-	return c.l2.Delete(ctx, key)
+	return "delete", c.l2.Delete(ctx, key)
 }
 
 func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *entry[V], version string) (bool, error) {

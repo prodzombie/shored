@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -328,4 +329,59 @@ func TestRedisMissedNotification(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRedisBestEffort(t *testing.T) {
+	ctx := t.Context()
+	client := redis.NewClient(&redis.Options{Network: "unix", Addr: filepath.Join(t.TempDir(), "closed.sock")})
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	type report struct {
+		key string
+		err error
+	}
+	events := make(chan report, 8)
+	c := cache[int](t, l2redis.New(client, "unavailable"), shored.WithClock(fakeclock.New(time.Now())),
+		shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+			L2Error: func(_ context.Context, key string, err error) { events <- report{key, err} },
+		}))
+	check := func(key, op string) {
+		t.Helper()
+		select {
+		case got := <-events:
+			if got.key != key || !errors.Is(got.err, redis.ErrClosed) || !strings.Contains(got.err.Error(), "L2 "+op+":") {
+				t.Errorf("error for %q = %v, want %s on %q wrapping redis.ErrClosed", got.key, got.err, op, key)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("no %s error", op)
+		}
+	}
+	check("", "subscribe")
+	if err := c.Set(ctx, "a", 7); err != nil {
+		t.Fatal(err)
+	}
+	check("a", "set")
+	if got, ok, err := c.Get(ctx, "a"); err != nil || !ok || got != 7 {
+		t.Fatalf("Get = %d, %t, %v", got, ok, err)
+	}
+	if got, err := c.GetOrLoad(ctx, "b", func(context.Context) (int, error) { return 9, nil }); err != nil || got != 9 {
+		t.Fatalf("GetOrLoad = %d, %v", got, err)
+	}
+	check("b", "get")
+	if got, ok, err := c.Get(ctx, "b"); err != nil || !ok || got != 9 {
+		t.Fatalf("local load = %d, %t, %v", got, ok, err)
+	}
+	if err := c.Expire(ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	check("b", "expire")
+	if err := c.Delete(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	check("a", "delete")
+	if _, ok, err := c.Get(ctx, "a"); err != nil || ok {
+		t.Fatalf("after Delete = %t, %v", ok, err)
+	}
+	check("a", "get")
 }

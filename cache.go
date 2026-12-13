@@ -157,7 +157,8 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 	defer c.leaveCall()
 	w := c.table.remove(key)
 	if c.l2 != nil {
-		c.emit.l2Error(ctx, key, "delete", c.invalidateL2(ctx, key, w, L2Delete))
+		op, err := c.invalidateL2(ctx, key, w, L2Delete)
+		c.emit.l2Error(ctx, key, op, err)
 	}
 	c.emit.delete(ctx, key)
 	return nil
@@ -172,7 +173,8 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 	defer c.leaveCall()
 	w := c.table.expire(key)
 	if c.l2 != nil {
-		c.emit.l2Error(ctx, key, "delete", c.invalidateL2(ctx, key, w, L2Expire))
+		op, err := c.invalidateL2(ctx, key, w, L2Expire)
+		c.emit.l2Error(ctx, key, op, err)
 	}
 	c.emit.expire(ctx, key)
 	return nil

@@ -116,6 +116,9 @@ func New[V any](opts ...Option) *Cache[V] {
 	if cfg.capacity > 0 {
 		c.table.policy = newPolicy(cfg.capacity)
 	}
+	if cfg.l2 != nil {
+		c.table.writes = make(map[string]chan struct{})
+	}
 	c.emit.hold = c.hold
 	c.emit.release = c.leaveCall
 	return c
@@ -129,7 +132,11 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOpt
 	defer c.leaveCall()
 	cfg := c.resolve(opts)
 	now := c.clock.Now()
-	c.table.set(now, key, c.newEntry(now, value, cfg))
+	e := c.newEntry(now, value, cfg)
+	w := c.table.set(now, key, e)
+	if c.l2 != nil {
+		c.emit.l2Error(ctx, key, "set", c.publish(ctx, key, w, &e))
+	}
 	c.emit.set(ctx, key)
 	return nil
 }
@@ -140,7 +147,10 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 		return ErrClosed
 	}
 	defer c.leaveCall()
-	c.table.remove(key)
+	w := c.table.remove(key)
+	if c.l2 != nil {
+		c.emit.l2Error(ctx, key, "delete", c.publish(ctx, key, w, nil))
+	}
 	c.emit.delete(ctx, key)
 	return nil
 }
@@ -152,7 +162,10 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 		return ErrClosed
 	}
 	defer c.leaveCall()
-	c.table.expire(key)
+	w := c.table.expire(key)
+	if c.l2 != nil {
+		c.emit.l2Error(ctx, key, "delete", c.publish(ctx, key, w, nil))
+	}
 	c.emit.expire(ctx, key)
 	return nil
 }
@@ -166,6 +179,13 @@ func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	}
 	defer c.leaveCall()
 	e, ok := c.table.get(key)
+	if c.l2 != nil && (!ok || !e.isFresh(c.clock.Now())) {
+		p := c.table.beginPromotion(key)
+		var err error
+		e, ok, err = c.readL2(ctx, key)
+		c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
+		c.emit.l2Error(ctx, key, "get", err)
+	}
 	if !ok || !e.isFresh(c.clock.Now()) {
 		c.emit.miss(ctx, key)
 		var zero V

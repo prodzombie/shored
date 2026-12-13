@@ -6,6 +6,7 @@ import "time"
 type Option func(*config)
 
 type config struct {
+	l2                  L2Store
 	capacity            int
 	clock               Clock
 	defaultTTL          time.Duration

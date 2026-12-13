@@ -12,11 +12,6 @@ import (
 // with ctx on its own goroutine and, if r's lifetime is limited, starts that
 // timer first. It does not wait for the result.
 func (c *Cache[V]) start(ctx context.Context, r *run[V], loader Loader[V]) {
-	original := loader
-	loader = func(ctx context.Context) (V, error) {
-		defer c.unregisterLoader(r)
-		return original(ctx)
-	}
 	c.hold()
 	if r.cfg.loadLifetime == 0 {
 		go func() {
@@ -45,7 +40,8 @@ func (c *Cache[V]) startLoader(ctx context.Context, r *run[V], loader Loader[V])
 			case <-r.done:
 				// Expiration already settled the run. The loader still reports
 				// its own outcome when it eventually returns.
-				c.reportCompletion(ctx, r, result.err, false, c.table.isBackground(r))
+				c.unregisterLoader(r)
+				c.reportCompletion(ctx, r, result, false, c.table.isBackground(r))
 			}
 		})
 	}()
@@ -62,7 +58,7 @@ func (c *Cache[V]) coordinate(ctx context.Context, r *run[V], completed <-chan l
 		r.cancel()
 		now := c.clock.Now()
 		e, store := r.failureEntry(now)
-		c.table.complete(now, r, e, store)
+		c.table.complete(now, r, e, store, false)
 		r.release(loadResult[V]{err: ErrLoadTimeout})
 		c.emit.notify(c.emit.events.LoadLifetimeExpired, ctx, r.key)
 	}
@@ -75,7 +71,6 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 	var result loadResult[V]
 	returned := false
 	defer func() {
-		r.cancel()
 		if p := recover(); p != nil {
 			result.err = fmt.Errorf("shored: loader panicked: %v", p)
 		} else if !returned {
@@ -84,6 +79,23 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 		}
 		complete(result)
 	}()
+	// Only the owner of the run consults L2. A refresh already has a
+	// fresh value and must reach the source to replace it.
+	if c.l2 != nil && !r.eager {
+		e, ok, err := c.readL2(ctx, r.key)
+		result.readErr = err
+		if ctx.Err() != nil {
+			result.err = ctx.Err()
+			returned = true
+			return
+		}
+		if ok {
+			result.value, result.remote = e.value, &e
+			returned = true
+			return
+		}
+	}
+	result.loaded = true
 	if r.cfg.refreshBeta > 0 {
 		start := c.clock.Now()
 		result.value, result.err = loader(ctx)
@@ -166,7 +178,10 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 	var e entry[V]
 	now := c.clock.Now()
 	store := result.err == nil
-	if store {
+	if result.remote != nil {
+		e = *result.remote
+		store = e.isFresh(now)
+	} else if store {
 		e = c.newEntry(now, result.value, r.cfg)
 		if scale := float64(result.duration) * r.cfg.refreshBeta; scale > 0 && !math.IsInf(scale, 1) {
 			e.refreshScale = scale
@@ -176,25 +191,34 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 		result.value = zero
 		e, store = r.failureEntry(now)
 	}
-	stored, background := c.table.complete(now, r, e, store)
+	share := result.loaded && result.err == nil
+	stored, background, w := c.table.complete(now, r, e, store, share)
 	if lifetime != nil {
 		lifetime.Stop()
 	}
+	var writeErr error
+	if w.done != nil {
+		writeErr = c.publish(ctx, r.key, w, &e)
+	}
+	r.cancel()
+	c.unregisterLoader(r)
 	r.release(result)
-	c.reportCompletion(ctx, r, result.err, stored, background)
+	c.emit.l2Error(ctx, r.key, "set", writeErr)
+	c.reportCompletion(ctx, r, result, stored, background)
 }
 
 // reportCompletion runs after callers are released so sync handlers cannot
 // delay them. It reports what the loader did, even after an expiration.
-func (c *Cache[V]) reportCompletion(ctx context.Context, r *run[V], err error, stored, background bool) {
-	if err == nil {
+func (c *Cache[V]) reportCompletion(ctx context.Context, r *run[V], result loadResult[V], stored, background bool) {
+	c.emit.l2Error(ctx, r.key, "get", result.readErr)
+	if result.loaded && result.err != nil {
+		c.emit.loadError(ctx, r.key, result.err, background)
+	} else if result.loaded {
 		c.emit.loadSuccess(ctx, r.key, background)
 		// A superseded or rejected result was not set.
 		if stored {
 			c.emit.set(ctx, r.key)
 		}
-	} else {
-		c.emit.loadError(ctx, r.key, err, background)
 	}
 	if c.onFinish != nil {
 		c.onFinish()

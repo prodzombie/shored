@@ -1,12 +1,20 @@
 package shored
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 // Events holds the functions the cache calls when things happen to its keys,
 // for logging and debugging. A nil function is not called. Each one receives
 // the values of the context of the call that caused the event, but not its
 // cancellation, and the key the event is about.
 type Events struct {
+	// L2Error reports a failed L2 get, set or delete, including JSON
+	// encoding and decoding. The error wraps its cause. Local operations
+	// continue as if the second level were unavailable.
+	L2Error func(ctx context.Context, key string, err error)
+
 	// Hit is called when Get or GetOrLoad finds a value.
 	Hit func(ctx context.Context, key string)
 
@@ -110,6 +118,12 @@ func (em *emitter) loadTimeout(ctx context.Context, key string) {
 
 func (em *emitter) staleIfError(ctx context.Context, key string) {
 	em.notify(em.events.StaleIfError, ctx, key)
+}
+
+func (em *emitter) l2Error(ctx context.Context, key, op string, err error) {
+	if err != nil && em.events.L2Error != nil {
+		em.notifyError(em.events.L2Error, ctx, key, fmt.Errorf("shored: L2 %s: %w", op, err))
+	}
 }
 
 // loadSuccess reports that a loader returned a value. background is true

@@ -13,7 +13,67 @@ import (
 
 const benchGroupSize = 8
 
+func TestLoadSlotsHonorCancellation(t *testing.T) {
+	slots := make(loadSlots, 2)
+	entered, release := make(chan struct{}, 2), make(chan struct{})
+	limited := slots.limit(func(context.Context) (int, error) {
+		entered <- struct{}{}
+		<-release
+		return 42, nil
+	})
+	done := make(chan int, 2)
+	for range 2 {
+		go func() {
+			v, _ := limited(context.Background())
+			done <- v
+		}()
+		receive(t, entered, "load admitted")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	queued := make(chan error, 1)
+	go func() {
+		_, err := limited(ctx)
+		queued <- err
+	}()
+	cancel()
+	if err := receive(t, queued, "canceled waiter"); err != context.Canceled {
+		t.Errorf("queued load returned %v, want context.Canceled", err)
+	}
+	close(release)
+	for range 2 {
+		if v := receive(t, done, "load result"); v != 42 {
+			t.Errorf("load = %d, want 42", v)
+		}
+	}
+	if len(entered) != 0 || len(slots) != 0 {
+		t.Errorf("unexpected starts %d, retained slots %d", len(entered), len(slots))
+	}
+}
+
+// Only source calls consume a slot. Callers joining a load do not.
+type loadSlots chan struct{}
+
+func (s loadSlots) limit(load shored.Loader[int]) shored.Loader[int] {
+	return func(ctx context.Context) (int, error) {
+		select {
+		case s <- struct{}{}:
+			defer func() { <-s }()
+			return load(ctx)
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+}
+
 func BenchmarkLoadDistinct(b *testing.B) {
+	benchmarkDistinct(b, nil)
+}
+
+func BenchmarkLoadLimited(b *testing.B) {
+	benchmarkDistinct(b, make(loadSlots, 2))
+}
+
+func benchmarkDistinct(b *testing.B, slots loadSlots) {
 	ctx := context.Background()
 	var keys [benchGroupSize]string
 	for i := range keys {
@@ -33,7 +93,7 @@ func BenchmarkLoadDistinct(b *testing.B) {
 			group.Add(1)
 			go func() {
 				defer group.Done()
-				v, err := c.GetOrLoad(ctx, key, func(context.Context) (int, error) {
+				load := func(context.Context) (int, error) {
 					mu.Lock()
 					loads[i]++
 					active++
@@ -44,7 +104,11 @@ func BenchmarkLoadDistinct(b *testing.B) {
 					active--
 					mu.Unlock()
 					return i, nil
-				})
+				}
+				if slots != nil {
+					load = slots.limit(load)
+				}
+				v, err := c.GetOrLoad(ctx, key, load)
 				if err != nil || v != i {
 					b.Errorf("load %q = (%d, %v), want %d", key, v, err, i)
 				}
@@ -58,6 +122,9 @@ func BenchmarkLoadDistinct(b *testing.B) {
 			if n != 1 {
 				b.Fatalf("key %q loaded %d times, want one", keys[i], n)
 			}
+		}
+		if slots != nil && (peak > cap(slots) || len(slots) != 0) {
+			b.Fatalf("peak %d, retained slots %d", peak, len(slots))
 		}
 		sumPeak += int64(peak)
 		b.StartTimer()

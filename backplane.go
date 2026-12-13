@@ -31,7 +31,17 @@ type L2Backplane interface {
 	Expire(ctx context.Context, key string) error
 }
 
+// WithBackplaneRefreshLimit bounds concurrent background reads triggered by
+// peer Set notifications. The default is 16 per cache. When all slots are
+// busy, the key is marked stale and the next request can fetch it from L2.
+// A nonpositive limit leaves all refreshes to demand. Invalidation and
+// reads requested by callers are independent of this limit.
+func WithBackplaneRefreshLimit(n int) Option {
+	return func(cfg *config) { cfg.backplaneRefreshLimit = max(0, n) }
+}
+
 func (c *Cache[V]) listen(ctx context.Context, bus L2Backplane) {
+	slots := make(chan struct{}, c.backplaneRefreshLimit)
 	// Complete the first subscription before New returns so the next
 	// write can already reach this node.
 	messages, err := bus.Subscribe(ctx)
@@ -41,9 +51,9 @@ func (c *Cache[V]) listen(ctx context.Context, bus L2Backplane) {
 		for {
 			if err == nil {
 				for msg := range messages {
-					if p := c.table.invalidate(msg); p != nil {
+					if p := c.table.invalidate(msg, slots); p != nil {
 						c.hold()
-						go c.synchronize(ctx, msg.Key, p)
+						go c.synchronize(ctx, msg.Key, p, slots)
 					}
 				}
 				err = io.ErrUnexpectedEOF
@@ -65,7 +75,7 @@ func (c *Cache[V]) listen(ctx context.Context, bus L2Backplane) {
 }
 
 // Incoming invalidations never enter the outbound write queue.
-func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
+func (t *table[V]) invalidate(msg L2Notification, slots chan<- struct{}) *promotion[V] {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if p := t.promotions[msg.Key]; msg.Action == L2Set && p != nil && p.fromPeer() {
@@ -87,7 +97,12 @@ func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
 	} else {
 		t.markStale(msg.Key)
 		if _, warm := t.entries[msg.Key]; warm && msg.Action == L2Set {
-			return t.newPromotion(msg.Key)
+			select {
+			case slots <- struct{}{}:
+				return t.newPromotion(msg.Key)
+			default:
+				// Leave the key stale for demand. Never hold up invalidations.
+			}
 		}
 	}
 	return nil
@@ -103,7 +118,7 @@ type syncRead[V any] struct {
 	version string
 }
 
-func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V]) {
+func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V], slots <-chan struct{}) {
 	defer c.leaveCall()
 	s := &p.read
 	var failure error
@@ -121,6 +136,7 @@ func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V])
 			break
 		}
 	}
+	<-slots
 	close(s.done)
 	c.emit.l2Error(ctx, key, "get", failure)
 }

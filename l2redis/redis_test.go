@@ -527,3 +527,115 @@ func TestRedisGetOverlapsVersionedLoad(t *testing.T) {
 		t.Errorf("after delayed response = %d, %t, %v", got, ok, err)
 	}
 }
+
+// Hold a versioned read after Redis has replied. The subscription and
+// unrelated demand still use the real adapter.
+type heldRedisRefresh struct {
+	*observedStore
+	release chan struct{}
+}
+
+func (s *heldRedisRefresh) GetForLoad(ctx context.Context, key string) (shored.L2Entry, string, bool, error) {
+	e, version, ok, err := s.observedStore.GetForLoad(ctx, key)
+	if key == "busy" {
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+		}
+	}
+	return e, version, ok, err
+}
+
+func TestRedisBackplaneRefreshLimit(t *testing.T) {
+	clients := server(t)
+	for _, tc := range []struct {
+		name  string
+		limit int
+	}{{"saturated", 1}, {"on-demand", 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			writer := l2redis.New(clients(), tc.name)
+			store := &heldRedisRefresh{
+				observedStore: &observedStore{l2redis.New(clients(), tc.name), make(chan string, 16)},
+				release:       make(chan struct{}),
+			}
+			reader := cache[int](t, store, shored.WithBackplaneRefreshLimit(tc.limit))
+			stale := shored.WithStaleIfError(time.Minute, 15*time.Second)
+			for _, key := range []string{"busy", "get", "load", "expire", "delete"} {
+				if err := reader.Set(ctx, key, 1, stale); err != nil {
+					t.Fatal(err)
+				}
+			}
+			update := func(key string) {
+				t.Helper()
+				if err := writer.Set(ctx, key, shored.L2Entry{Value: []byte("2"), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			expectRead := func(key string) {
+				t.Helper()
+				select {
+				case got := <-store.fetched:
+					if got != key {
+						t.Fatalf("versioned read of %q, want %q", got, key)
+					}
+				case <-ctx.Done():
+					t.Fatalf("missing versioned read of %q", key)
+				}
+			}
+			if tc.limit == 1 {
+				update("busy")
+				expectRead("busy")
+			}
+			update("get")
+			update("load")
+			if err := writer.Expire(ctx, "expire"); err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.Delete(ctx, "delete"); err != nil {
+				t.Fatal(err)
+			}
+			// The last message fences the earlier notifications on the same
+			// subscription. A canceled Get checks L1 without contacting Redis.
+			local, stop := context.WithCancel(ctx)
+			stop()
+			for {
+				if _, ok, err := reader.Get(local, "delete"); err != nil {
+					t.Fatal(err)
+				} else if !ok {
+					break
+				}
+				if ctx.Err() != nil {
+					t.Fatal("Delete blocked behind a refresh")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			if v, ok, err := reader.Get(ctx, "get"); err != nil || !ok || v != 2 {
+				t.Fatalf("Get = %d, %t, %v", v, ok, err)
+			}
+			offline := errors.New("source offline")
+			loader := func(context.Context) (int, error) { return 0, offline }
+			if v, err := reader.GetOrLoad(ctx, "load", loader); err != nil || v != 2 {
+				t.Fatalf("GetOrLoad = %d, %v", v, err)
+			}
+			expectRead("load")
+			if v, err := reader.GetOrLoad(ctx, "expire", loader, stale); err != nil || v != 1 {
+				t.Fatalf("Expire fallback = %d, %v", v, err)
+			}
+			expectRead("expire")
+			if _, err := reader.GetOrLoad(ctx, "delete", loader, stale); err != offline {
+				t.Fatalf("Delete retained fallback, error = %v", err)
+			}
+			expectRead("delete")
+			if tc.limit == 1 {
+				close(store.release)
+				if v, ok, err := reader.Get(ctx, "busy"); err != nil || !ok || v != 2 {
+					t.Fatalf("refresh = %d, %t, %v", v, ok, err)
+				}
+				update("get")
+				expectRead("get")
+			}
+		})
+	}
+}

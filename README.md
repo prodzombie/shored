@@ -100,6 +100,11 @@ leaves the next caller free to retry.
 
 Use the [Redis adapter](l2redis/README.md) for
 conditional loader writes and selective refresh through Pub/Sub.
+Each received peer write marks a resident key stale immediately.
+By default, up to 16 background reads per cache fetch replacements.
+When the limit is reached, the next request fetches the value.
+Use `shored.WithBackplaneRefreshLimit(0)` to leave all such reads to
+demand, or pass a positive number to change the limit.
 Notifications may be lost, so a peer can retain a value until expiry.
 
 Custom stores implement `L2Store` with JSON values and absolute timestamps.
@@ -124,6 +129,7 @@ and `-4` uses four. `COUNT` controls samples per invocation and defaults to one.
 | LoadShared | Eight goroutines request one absent key. A join hook releases the loader when seven other callers attach. One operation includes group launch, coordination and completion. Every caller checks the value and the fixture checks the load and join counts. |
 | LoadDistinct | Eight goroutines request eight absent keys. Each loader sleeps for one millisecond to simulate waiting on I/O. Each key must load once and return its own value. Compare group time with the mean of each group's peak active loaders when evaluating a concurrency limit. |
 | LoadLimited | The same eight distinct loads share two semaphore slots at the source. |
+| [BackplaneBurst](benchmarks/README.md#limiting-backplane-refreshes) | Update 256 resident keys while holding refresh replies. Revisit 16 or all 256 keys and check the number of background and demand reads. |
 | ReadLocks | One or sixteen tables serve hot and disjoint reads, with and without a shared cache lifecycle lock. |
 | ReuseScan | An empty cache receives four rounds. Each round cycles through hot-0 to hot-15 four times, then scans 32 new keys in order. One operation replays all 384 requests. The unbounded cache has 144 distinct keys, 144 loads and 240 hits. |
 | PolicyReads | A full 16,384-entry table serves hot or disjoint reads. Compare synchronous access recording with three worker variants. |

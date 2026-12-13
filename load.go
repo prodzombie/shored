@@ -41,7 +41,7 @@ func (c *Cache[V]) startLoader(ctx context.Context, r *run[V], loader Loader[V])
 				// Expiration already settled the run. The loader still reports
 				// its own outcome when it eventually returns.
 				c.unregisterLoader(r)
-				c.reportCompletion(ctx, r, result.err, false, c.table.isBackground(r))
+				c.reportCompletion(ctx, r, result, false, c.table.isBackground(r))
 			}
 		})
 	}()
@@ -79,6 +79,15 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 		}
 		complete(result)
 	}()
+	// Only the owner of the run consults L2. A refresh already has a
+	// fresh value and must reach the source to replace it.
+	if c.l2 != nil && !r.eager {
+		if e, ok, _ := c.readL2(ctx, r.key); ok {
+			result.value, result.remote = e.value, &e
+			returned = true
+			return
+		}
+	}
 	if r.cfg.refreshBeta > 0 {
 		start := c.clock.Now()
 		result.value, result.err = loader(ctx)
@@ -161,7 +170,10 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 	var e entry[V]
 	now := c.clock.Now()
 	store := result.err == nil
-	if store {
+	if result.remote != nil {
+		e = *result.remote
+		store = e.isFresh(now)
+	} else if store {
 		e = c.newEntry(now, result.value, r.cfg)
 		if scale := float64(result.duration) * r.cfg.refreshBeta; scale > 0 && !math.IsInf(scale, 1) {
 			e.refreshScale = scale
@@ -175,26 +187,26 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 	if lifetime != nil {
 		lifetime.Stop()
 	}
-	if stored && result.err == nil && c.l2 != nil {
+	if stored && result.err == nil && result.remote == nil && c.l2 != nil {
 		c.writeL2(ctx, r.key, e)
 	}
 	r.cancel()
 	c.unregisterLoader(r)
 	r.release(result)
-	c.reportCompletion(ctx, r, result.err, stored, background)
+	c.reportCompletion(ctx, r, result, stored, background)
 }
 
 // reportCompletion runs after callers are released so sync handlers cannot
 // delay them. It reports what the loader did, even after an expiration.
-func (c *Cache[V]) reportCompletion(ctx context.Context, r *run[V], err error, stored, background bool) {
-	if err == nil {
+func (c *Cache[V]) reportCompletion(ctx context.Context, r *run[V], result loadResult[V], stored, background bool) {
+	if result.err != nil {
+		c.emit.loadError(ctx, r.key, result.err, background)
+	} else if result.remote == nil {
 		c.emit.loadSuccess(ctx, r.key, background)
 		// A superseded or rejected result was not set.
 		if stored {
 			c.emit.set(ctx, r.key)
 		}
-	} else {
-		c.emit.loadError(ctx, r.key, err, background)
 	}
 	if c.onFinish != nil {
 		c.onFinish()

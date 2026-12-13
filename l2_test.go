@@ -72,6 +72,69 @@ func TestL2PublishesOnlyCurrentLoads(t *testing.T) {
 	}
 }
 
+type blockedRead struct {
+	*memoryStore
+	*gate
+	writes atomic.Int32
+}
+
+func (s *blockedRead) Get(ctx context.Context, key string) (shored.L2Entry, bool, error) {
+	e, ok, err := s.memoryStore.Get(ctx, key)
+	s.once.Do(func() { close(s.started) })
+	select {
+	case <-s.release:
+		return e, ok, err
+	case <-ctx.Done():
+		return shored.L2Entry{}, false, ctx.Err()
+	}
+}
+
+func (s *blockedRead) Set(ctx context.Context, key string, e shored.L2Entry) error {
+	s.writes.Add(1)
+	return s.memoryStore.Set(ctx, key, e)
+}
+
+func TestGetOrLoadSharesL2Read(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Unix(0, 0))
+	store := &blockedRead{memoryStore: &memoryStore{}, gate: newGate()}
+	writer := shored.New[int](shored.WithL2(store.memoryStore), shored.WithClock(clock))
+	if err := writer.Set(ctx, "k", 42, shored.WithTTL(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	joined := make(chan struct{})
+	reader, log, finished := newLoggedCache(shored.WithClock(clock), shored.WithL2(store),
+		shored.WithOnJoin(func() { close(joined) }))
+	defer reader.Close()
+	first := getOrLoadAsync(ctx, reader, "k", failingLoader)
+	select {
+	case <-store.started:
+	case got := <-first:
+		t.Fatalf("GetOrLoad returned %+v without consulting L2", got)
+	case <-time.After(time.Second):
+		t.Fatal("no remote lookup")
+	}
+	second := getOrLoadAsync(ctx, reader, "k", failingLoader)
+	receive(t, joined, "the second caller to join")
+	close(store.release)
+	for _, call := range []<-chan result{first, second} {
+		if got := receive(t, call, "remote result"); got.err != nil || got.value != 42 {
+			t.Fatalf("GetOrLoad = %+v, want 42", got)
+		}
+	}
+	receive(t, finished, "completion events")
+	if got := log.only("LoadSuccess", "LoadError", "Set"); len(got) != 0 {
+		t.Fatalf("events without a loader = %v", got)
+	}
+	if v, ok, err := reader.Get(ctx, "k"); err != nil || !ok || v != 42 || store.reads.Load() != 1 || store.writes.Load() != 0 {
+		t.Fatalf("Get = (%d, %t, %v), reads %d, writes %d", v, ok, err, store.reads.Load(), store.writes.Load())
+	}
+	clock.Advance(time.Second + time.Nanosecond)
+	if _, ok, err := reader.Get(ctx, "k"); err != nil || ok {
+		t.Fatalf("after original deadline: hit %t, err %v", ok, err)
+	}
+}
+
 func TestL2PromotionKeepsDeadline(t *testing.T) {
 	type item struct{ Name string }
 	ctx := context.Background()

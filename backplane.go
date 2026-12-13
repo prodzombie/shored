@@ -1,6 +1,10 @@
 package shored
 
-import "context"
+import (
+	"context"
+	"io"
+	"time"
+)
 
 // L2Action is the mutation a peer committed to the shared store.
 type L2Action string
@@ -29,20 +33,34 @@ type L2Backplane interface {
 
 func (c *Cache[V]) listen(bus L2Backplane) {
 	ctx, cancel := context.WithCancel(context.Background())
+	// Complete the first subscription before New returns so the next
+	// write can already reach this node.
 	messages, err := bus.Subscribe(ctx)
-	if err != nil {
-		cancel()
-		c.emit.l2Error(ctx, "", "subscribe", err)
-		return
-	}
 	c.stopListening = cancel
 	c.hold()
 	go func() {
 		defer c.leaveCall()
-		for msg := range messages {
-			if p := c.table.invalidate(msg); p != nil {
-				c.hold()
-				go c.synchronize(ctx, msg.Key, p)
+		for {
+			if err == nil {
+				for msg := range messages {
+					if p := c.table.invalidate(msg); p != nil {
+						c.hold()
+						go c.synchronize(ctx, msg.Key, p)
+					}
+				}
+				err = io.ErrUnexpectedEOF
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			c.emit.l2Error(ctx, "", "subscribe", err)
+			retry := c.clock.NewTimer(time.Second)
+			select {
+			case <-ctx.Done():
+				retry.Stop()
+				return
+			case <-retry.C():
+				messages, err = bus.Subscribe(ctx)
 			}
 		}
 	}()

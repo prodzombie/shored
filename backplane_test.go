@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/prodzombie/shored"
+	"github.com/prodzombie/shored/fakeclock"
 )
 
 type notifiedStore struct {
@@ -240,5 +241,60 @@ func TestBackplaneFailedVersionRead(t *testing.T) {
 	}
 	if len(reports) != 1 || !errors.Is(<-reports, errDatabaseDown) {
 		t.Fatal("expected one report of the read failure")
+	}
+}
+
+type reconnectStore struct {
+	*notifiedStore
+	attempts  int
+	connected chan struct{}
+}
+
+func (s *reconnectStore) Subscribe(context.Context) (<-chan shored.L2Notification, error) {
+	s.attempts++
+	if s.attempts == 1 {
+		return nil, errDatabaseDown
+	}
+	s.messages = make(chan shored.L2Notification)
+	s.connected <- struct{}{}
+	return s.messages, nil
+}
+
+func TestBackplaneReconnect(t *testing.T) {
+	clock := fakeclock.New(time.Unix(1, 0))
+	store := &memoryStore{}
+	bus := &reconnectStore{notifiedStore: &notifiedStore{L2Store: store}, connected: make(chan struct{}, 1)}
+	reports := make(chan error, 4)
+	c := shored.New[int](shored.WithL2(bus), shored.WithClock(clock), shored.WithSyncEvents(),
+		shored.WithEvents(shored.Events{L2Error: func(_ context.Context, _ string, err error) { reports <- err }}))
+	defer c.Close()
+	if err := receive(t, reports, "startup error"); !errors.Is(err, errDatabaseDown) {
+		t.Fatal(err)
+	}
+	for range 2 {
+		waitForTimers(t, clock, 1)
+		if err := c.Set(t.Context(), "k", 1); err != nil {
+			t.Fatal(err)
+		}
+		if v, ok, err := c.Get(t.Context(), "k"); err != nil || !ok || v != 1 {
+			t.Fatal("local cache unavailable")
+		}
+		clock.Advance(time.Second)
+		receive(t, bus.connected, "reconnect")
+		if err := store.Delete(t.Context(), "k"); err != nil {
+			t.Fatal(err)
+		}
+		bus.notify(t, "k", shored.L2Delete)
+		if _, ok, err := c.Get(t.Context(), "k"); err != nil || ok {
+			t.Fatal("missed invalidation after reconnect")
+		}
+		close(bus.messages)
+		receive(t, reports, "dropped subscription")
+	}
+	waitForTimers(t, clock, 1)
+	c.Close()
+	receive(t, c.Done(), "interrupted reconnect")
+	if clock.Pending() != 0 || bus.attempts != 3 {
+		t.Errorf("timers = %d, attempts = %d", clock.Pending(), bus.attempts)
 	}
 }

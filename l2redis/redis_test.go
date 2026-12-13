@@ -151,3 +151,62 @@ func TestRedisLoadVersion(t *testing.T) {
 	write(current, false)
 	write(read(b, ""), true)
 }
+
+func TestRedisNotifications(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	client := server(t)
+	a, b := l2redis.New(client(), "ns"), l2redis.New(client(), "ns")
+	messages, err := b.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "k\n/\xff\x00"
+	e := shored.L2Entry{Value: []byte("11"), ExpiresAt: time.Now().Add(time.Minute)}
+	if err := b.Set(ctx, "self", e); err != nil {
+		t.Fatal(err)
+	}
+	if err := l2redis.New(client(), "elsewhere").Set(ctx, "other", e); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Set(ctx, key, e); err != nil {
+		t.Fatal(err)
+	}
+	_, version, ok, err := a.GetForLoad(ctx, key)
+	if !ok || err != nil {
+		t.Fatalf("GetForLoad = %t, %v", ok, err)
+	}
+	for _, want := range []bool{true, false} {
+		if ok, err := a.SetIfVersion(ctx, key, e, version); err != nil || ok != want {
+			t.Fatalf("SetIfVersion = %t, %v; want %t", ok, err, want)
+		}
+	}
+	if err := a.Expire(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := b.Get(ctx, key); err != nil || ok {
+		t.Fatalf("after Expire = %t, %v", ok, err)
+	}
+	if err := a.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []shored.L2Action{shored.L2Set, shored.L2Set, shored.L2Expire, shored.L2Delete} {
+		select {
+		case n := <-messages:
+			if n.Action != action || n.Key != key {
+				t.Fatalf("notification %+v, want %s for %q", n, action, key)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("no %s notification", action)
+		}
+	}
+	cancel()
+	select {
+	case n, ok := <-messages:
+		if ok {
+			t.Fatalf("extra notification %+v", n)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("subscription still open")
+	}
+}

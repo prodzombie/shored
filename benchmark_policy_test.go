@@ -20,15 +20,20 @@ func policyFixture(size int, keys ...string) *table[int] {
 // one worker. Values and capacity decisions remain in the real table.
 const policyBatch = 32
 
+type accessRecord struct {
+	key    string
+	atRead *resident
+}
+
 type bufferedPolicy struct {
 	table            *table[int]
-	records          chan string
+	records          chan accessRecord
 	done             chan struct{}
 	applied, batches int // read only after drain
 }
 
 func newBufferedPolicy(t *table[int]) *bufferedPolicy {
-	b := &bufferedPolicy{table: t, records: make(chan string, policyBatch), done: make(chan struct{})}
+	b := &bufferedPolicy{table: t, records: make(chan accessRecord, policyBatch), done: make(chan struct{})}
 	go b.run()
 	return b
 }
@@ -36,8 +41,9 @@ func newBufferedPolicy(t *table[int]) *bufferedPolicy {
 func (b *bufferedPolicy) get(key string) (entry[int], bool) {
 	b.table.mu.RLock()
 	e, ok := b.table.lookup(key)
+	record := accessRecord{key, b.table.policy.index[key]}
 	b.table.mu.RUnlock()
-	b.records <- key
+	b.records <- record
 	return e, ok
 }
 
@@ -49,7 +55,7 @@ func (b *bufferedPolicy) drain() {
 
 func (b *bufferedPolicy) run() {
 	defer close(b.done)
-	batch := make([]string, 0, policyBatch)
+	batch := make([]accessRecord, 0, policyBatch)
 	for k := range b.records {
 		batch = append(batch, k)
 		if len(batch) == policyBatch {
@@ -62,11 +68,14 @@ func (b *bufferedPolicy) run() {
 	}
 }
 
-func (b *bufferedPolicy) apply(batch []string) {
+func (b *bufferedPolicy) apply(batch []accessRecord) {
 	b.table.mu.Lock()
-	for _, k := range batch {
-		b.table.policy.freq.record(k)
-		b.table.policy.touch(k)
+	p := b.table.policy
+	for _, a := range batch {
+		p.freq.record(a.key)
+		if a.atRead != nil && p.index[a.key] == a.atRead {
+			p.order.MoveToFront(a.atRead.node)
+		}
 	}
 	b.table.mu.Unlock()
 	b.batches++
@@ -102,5 +111,30 @@ func TestBufferedPolicyDrains(t *testing.T) {
 	}
 	if got := table.policy.order.Front().Value.(*resident).key; got != "a" {
 		t.Errorf("most recent = %q", got)
+	}
+}
+
+func TestBufferedPolicyReplacement(t *testing.T) {
+	for _, hit := range []bool{false, true} {
+		table := policyFixture(2)
+		now := time.Now()
+		put := func(key string, value int) {
+			table.set(now, key, entry[int]{value: value, expiresAt: now.Add(time.Hour)})
+		}
+		if hit {
+			put("a", 1)
+		}
+		recorder := newBufferedPolicy(table)
+		recorder.get("a")
+		table.remove("a")
+		put("a", 2)
+		put("b", 3)
+		recorder.drain()
+		if got := table.policy.order.Front().Value.(*resident).key; got != "b" {
+			t.Errorf("original hit %t: delayed record moved %q ahead of b", hit, got)
+		}
+		if got := table.policy.freq.estimate("a"); got != 1 {
+			t.Errorf("frequency(a) = %d, want 1", got)
+		}
 	}
 }

@@ -126,6 +126,11 @@ func (t *table[V]) discard(key string) {
 func (t *table[V]) expire(key string) publication {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.markStale(key)
+	return t.enqueue(key)
+}
+
+func (t *table[V]) markStale(key string) {
 	delete(t.promotions, key)
 	if e, ok := t.entries[key]; ok {
 		// The zero time is before any real time, so the value is stale
@@ -139,7 +144,6 @@ func (t *table[V]) expire(key string) publication {
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
 	}
-	return t.enqueue(key)
 }
 
 // acquire returns the value for fresh's key if it is fresh at now. Otherwise

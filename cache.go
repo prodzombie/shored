@@ -31,12 +31,13 @@ type Cache[V any] struct {
 	// c.emit. It is not changed after New returns.
 	config
 
-	table   *table[V]
-	mu      sync.Mutex
-	closed  bool
-	active  int
-	done    chan struct{}
-	loaders map[*run[V]]struct{}
+	table         *table[V]
+	mu            sync.Mutex
+	closed        bool
+	active        int
+	done          chan struct{}
+	loaders       map[*run[V]]struct{}
+	stopListening context.CancelFunc
 }
 
 // Close begins shutdown, rejects new operations and requests cancellation of
@@ -47,6 +48,9 @@ func (c *Cache[V]) Close() {
 	defer c.mu.Unlock()
 	if !c.closed {
 		c.closed = true
+		if c.stopListening != nil {
+			c.stopListening()
+		}
 		for r := range c.loaders {
 			r.cancel()
 		}
@@ -121,6 +125,9 @@ func New[V any](opts ...Option) *Cache[V] {
 	}
 	c.emit.hold = c.hold
 	c.emit.release = c.leaveCall
+	if bus, ok := c.l2.(L2Backplane); ok {
+		c.listen(bus)
+	}
 	return c
 }
 

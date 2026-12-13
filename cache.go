@@ -186,6 +186,8 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 
 // Get returns the value stored under key and reports whether it was found.
 // A value is found until the instant its TTL ends, inclusive.
+// With L2, overlapping Get calls on a local miss share a lookup per key.
+// Canceling ctx while waiting returns a miss. Other callers keep waiting.
 func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	if !c.admit() {
 		var zero V

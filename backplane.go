@@ -31,8 +31,17 @@ type L2Backplane interface {
 	Expire(ctx context.Context, key string) error
 }
 
+// WithBackplaneRefreshLimit bounds concurrent background reads triggered by
+// peer Set notifications. The default is 16 per cache. When all slots are
+// busy, the key is marked stale and the next request can fetch it from L2.
+// A nonpositive limit leaves all refreshes to demand. Invalidation and
+// reads requested by callers are independent of this limit.
+func WithBackplaneRefreshLimit(n int) Option {
+	return func(cfg *config) { cfg.backplaneRefreshLimit = max(0, n) }
+}
+
 func (c *Cache[V]) listen(ctx context.Context, bus L2Backplane) {
-	slots := make(chan struct{}, 16)
+	slots := make(chan struct{}, c.backplaneRefreshLimit)
 	// Complete the first subscription before New returns so the next
 	// write can already reach this node.
 	messages, err := bus.Subscribe(ctx)

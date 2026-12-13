@@ -114,7 +114,11 @@ func (c *Cache[V]) hold() {
 
 // New returns an empty cache.
 func New[V any](opts ...Option) *Cache[V] {
-	cfg := config{clock: realClock{}, defaultTTL: defaultTTL, defaultLoadLifetime: defaultLoadLifetime, rand: rand.Float64}
+	cfg := config{
+		clock: realClock{}, rand: rand.Float64,
+		defaultTTL: defaultTTL, defaultLoadLifetime: defaultLoadLifetime,
+		backplaneRefreshLimit: 16,
+	}
 	for _, opt := range opts {
 		opt(&cfg)
 	}

@@ -469,3 +469,56 @@ func TestRedisConcurrentGet(t *testing.T) {
 		t.Errorf("%d Redis lookups for %d callers and a local hit, want 1", n, callers)
 	}
 }
+
+type delayedRedisGet struct {
+	*l2redis.Store
+	read, release chan struct{}
+}
+
+func (s *delayedRedisGet) Get(ctx context.Context, key string) (shored.L2Entry, bool, error) {
+	e, ok, err := s.Store.Get(ctx, key)
+	select {
+	case s.read <- struct{}{}:
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+		}
+	default:
+	}
+	return e, ok, err
+}
+
+func TestRedisGetOverlapsVersionedLoad(t *testing.T) {
+	ctx := t.Context()
+	clients := server(t)
+	raw := clients()
+	store := &delayedRedisGet{l2redis.New(raw, "overlap"), make(chan struct{}, 1), make(chan struct{})}
+	c := cache[int](t, store)
+	done := make(chan bool, 1)
+	go func() {
+		_, ok, err := c.Get(ctx, "k")
+		done <- !ok && err == nil
+	}()
+	select {
+	case <-store.read:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ordinary Get did not read Redis")
+	}
+	if n, err := raw.DBSize(ctx).Result(); err != nil || n != 0 {
+		t.Errorf("ordinary Get left %d records: %v", n, err)
+	}
+	v, err := c.GetOrLoad(ctx, "k", func(context.Context) (int, error) { return 9, nil }, shored.WithTimeout(2*time.Second))
+	close(store.release)
+	if err != nil || v != 9 {
+		t.Fatalf("GetOrLoad = %d, %v", v, err)
+	}
+	if !<-done {
+		t.Error("original caller lost its miss")
+	}
+	if e, ok, err := store.Store.Get(ctx, "k"); err != nil || !ok || string(e.Value) != "9" {
+		t.Errorf("Redis = %s, %t, %v", e.Value, ok, err)
+	}
+	if got, ok, err := c.Get(ctx, "k"); err != nil || !ok || got != 9 {
+		t.Errorf("after delayed response = %d, %t, %v", got, ok, err)
+	}
+}

@@ -31,7 +31,7 @@
 - [x] Report the end of a load's lifetime in events
 - [x] `Close` initiates shutdown; `Done` signals when background work has finished
 - [x] Establish baseline benchmarks for cache reads, writes and concurrent loads
-- [ ] Evaluate Go concurrency patterns
+- [x] [Evaluate Go concurrency patterns](benchmarks/README.md#go-concurrency-patterns)
   - Semaphore — bound concurrent loads across keys.
   - Fan-in and batching — aggregate access events for policy updates.
   - Structured concurrency — manage background goroutine lifecycles.

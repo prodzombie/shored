@@ -132,3 +132,60 @@ updates and discards 352. With no processed counts during admission,
 all comparisons tie and existing residents win. Starting with the hot
 set gives 240 hits. Starting with the scan gives zero. This controlled
 schedule illustrates a failure mode outside the measured timing samples.
+
+## Go concurrency patterns
+
+### Semaphore around the source
+
+Eight distinct keys normally allow eight concurrent source calls. The
+[test semaphore](../benchmark_load_test.go) has two slots. Only a source
+loader acquires a slot. Callers sharing the same load use no extra slots.
+A queued loader can leave on context cancellation.
+
+The measured peak fell from eight to two. At two Go CPUs the group took
+4.998 ms with the limit and 1.368 ms without it. The paired ratio was
+3.67, interval 3.54–3.74. One Go CPU gave a ratio of 3.87, interval
+3.69–4.00. Two slots turn eight equal sleeps into roughly four waves.
+Each slot bounds active work but leaves the queue of distinct keys
+unbounded. The benchmark models waiting for I/O. It cannot say how an
+overloaded real source would respond to a concurrency limit.
+
+### Partitioning table locks
+
+[ReadLocks](../benchmark_shards_test.go) routes requests with the same
+hash in both variants. Each partition has its own table lock. A test
+holds one partition's write lock while another completes a lookup.
+
+With two Go CPUs reading disjoint ranges, 16 tables took 0.72 times the
+time of one table, interval 0.42–0.99. That was the only lock comparison
+to clear the threshold, with a wide interval. Wrapping the lookup in
+Shored's shared admission and release operations gave 1.01, interval
+0.71–1.19. Every request still touches the same lifecycle mutex twice.
+The results give no clear evidence of an end-to-end gain. A hot key
+routes every worker to the same partition. The test excludes policy
+updates, which would add a separate decision about coordinating a
+global capacity limit across partitions.
+
+### Fan-in, batching and structured concurrency
+
+The [policy experiment](../benchmark_policy_test.go) has one owner for
+the worker and channel. Producers take a read lock, copy the access
+record, release the lock and then send. The worker applies each batch
+under the table write lock. Handing off the work reduces contention on
+that lock only if the channel and scheduling costs leave enough room for
+a gain. The [measured policy costs](#buffered-policy-maintenance) include
+the final drain so unfinished work cannot improve the reported time.
+
+The owner joins producers before closing the channel. The worker applies
+the remaining partial batch, then signals completion. The drain test
+checks 65 records from four concurrent producers and one final read.
+Closing early could lose accepted updates or cause a send on a closed
+channel. Waiting on the worker before closing its input could hang.
+
+The public cache already separates shutdown initiation (`Close`) from
+completion (`Done`). Its [shutdown checks](../close_test.go) cover loaders,
+admitted calls and event handlers. A long-lived maintenance worker would
+also have to drain after producers stop and before `Done` closes. Here,
+structured concurrency is evaluated through ownership and termination
+tests. The timings measure the whole worker protocol, so they cannot
+isolate the cost of the join.

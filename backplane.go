@@ -1,0 +1,94 @@
+package shored
+
+import "context"
+
+// L2Action is the mutation a peer committed to the shared store.
+type L2Action string
+
+const (
+	L2Set    L2Action = "set"
+	L2Delete L2Action = "delete"
+	L2Expire L2Action = "expire"
+)
+
+// L2Notification identifies a changed key. The value stays in L2.
+type L2Notification struct {
+	Key    string
+	Action L2Action
+}
+
+// L2Backplane is an optional capability of an L2Store. Subscribe starts
+// delivering other nodes' mutations in order. The sender must stop and
+// close the channel on cancellation. Lost notifications are allowed.
+type L2Backplane interface {
+	Subscribe(ctx context.Context) (<-chan L2Notification, error)
+	// Expire removes the shared entry like Delete, but tells peers to
+	// keep any eligible local fallback.
+	Expire(ctx context.Context, key string) error
+}
+
+func (c *Cache[V]) listen(bus L2Backplane) {
+	ctx, cancel := context.WithCancel(context.Background())
+	messages, err := bus.Subscribe(ctx)
+	if err != nil {
+		cancel()
+		c.emit.l2Error(ctx, "", "subscribe", err)
+		return
+	}
+	c.stopListening = cancel
+	c.hold()
+	go func() {
+		defer c.leaveCall()
+		for msg := range messages {
+			if p := c.table.invalidate(msg); p != nil {
+				c.hold()
+				go c.synchronize(ctx, msg.Key, p)
+			}
+		}
+	}()
+}
+
+// Incoming invalidations never enter the outbound write queue.
+func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch msg.Action {
+	case L2Delete, L2Expire, L2Set:
+		if r := t.runs[msg.Key]; r != nil {
+			t.unregister(r)
+		}
+	default:
+		return nil
+	}
+	if msg.Action == L2Delete {
+		t.discard(msg.Key)
+	} else {
+		t.markStale(msg.Key)
+		if _, warm := t.entries[msg.Key]; warm && msg.Action == L2Set {
+			p := t.newPromotion(msg.Key)
+			p.pending = &syncRead[V]{done: make(chan struct{})}
+			return p
+		}
+	}
+	return nil
+}
+
+// Readers arriving after a notification can join its fetch. The table
+// publishes the replacement before done closes. The original stale
+// entry remains eligible for fallback when the read fails.
+type syncRead[V any] struct {
+	done    chan struct{}
+	entry   entry[V]
+	found   bool
+	version string
+}
+
+func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V]) {
+	defer c.leaveCall()
+	s := p.pending
+	var err error
+	s.entry, s.found, err = c.readL2(ctx, key, &s.version, nil)
+	c.table.finishPromotion(c.clock.Now(), key, p, s.entry, s.found)
+	close(s.done)
+	c.emit.l2Error(ctx, key, "get", err)
+}

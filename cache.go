@@ -31,12 +31,13 @@ type Cache[V any] struct {
 	// c.emit. It is not changed after New returns.
 	config
 
-	table   *table[V]
-	mu      sync.Mutex
-	closed  bool
-	active  int
-	done    chan struct{}
-	loaders map[*run[V]]struct{}
+	table         *table[V]
+	mu            sync.Mutex
+	closed        bool
+	active        int
+	done          chan struct{}
+	loaders       map[*run[V]]struct{}
+	stopListening context.CancelFunc
 }
 
 // Close begins shutdown, rejects new operations and requests cancellation of
@@ -47,6 +48,9 @@ func (c *Cache[V]) Close() {
 	defer c.mu.Unlock()
 	if !c.closed {
 		c.closed = true
+		if c.stopListening != nil {
+			c.stopListening()
+		}
 		for r := range c.loaders {
 			r.cancel()
 		}
@@ -121,6 +125,9 @@ func New[V any](opts ...Option) *Cache[V] {
 	}
 	c.emit.hold = c.hold
 	c.emit.release = c.leaveCall
+	if bus, ok := c.l2.(L2Backplane); ok {
+		c.listen(bus)
+	}
 	return c
 }
 
@@ -135,7 +142,8 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOpt
 	e := c.newEntry(now, value, cfg)
 	w := c.table.set(now, key, e)
 	if c.l2 != nil {
-		c.emit.l2Error(ctx, key, "set", c.publish(ctx, key, w, &e))
+		_, err := c.writeL2(ctx, key, w, &e, "")
+		c.emit.l2Error(ctx, key, "set", err)
 	}
 	c.emit.set(ctx, key)
 	return nil
@@ -149,7 +157,7 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 	defer c.leaveCall()
 	w := c.table.remove(key)
 	if c.l2 != nil {
-		c.emit.l2Error(ctx, key, "delete", c.publish(ctx, key, w, nil))
+		c.emit.l2Error(ctx, key, "delete", c.invalidateL2(ctx, key, w, L2Delete))
 	}
 	c.emit.delete(ctx, key)
 	return nil
@@ -164,7 +172,7 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 	defer c.leaveCall()
 	w := c.table.expire(key)
 	if c.l2 != nil {
-		c.emit.l2Error(ctx, key, "delete", c.publish(ctx, key, w, nil))
+		c.emit.l2Error(ctx, key, "delete", c.invalidateL2(ctx, key, w, L2Expire))
 	}
 	c.emit.expire(ctx, key)
 	return nil
@@ -182,8 +190,10 @@ func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	if c.l2 != nil && (!ok || !e.isFresh(c.clock.Now())) {
 		p := c.table.beginPromotion(key)
 		var err error
-		e, ok, err = c.readL2(ctx, key, nil)
-		c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
+		e, ok, err = c.readL2(ctx, key, nil, p.pending)
+		if p.pending == nil {
+			c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
+		}
 		c.emit.l2Error(ctx, key, "get", err)
 	}
 	if !ok || !e.isFresh(c.clock.Now()) {

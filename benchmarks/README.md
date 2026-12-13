@@ -189,3 +189,39 @@ also have to drain after producers stop and before `Done` closes. Here,
 structured concurrency is evaluated through ownership and termination
 tests. The timings measure the whole worker protocol, so they cannot
 isolate the cost of the join.
+
+## Sharing cold Redis reads
+
+[Raw Redis samples and environment](redis-get.txt) · [Benchmark](../l2redis/benchmark_test.go)
+
+One operation starts with a new, empty L1 and a populated Redis key.
+It ends when all callers have checked the value. The benchmark excludes
+cache creation, goroutine setup, Pub/Sub, server startup and shutdown.
+The two binaries use the same test and adapter. The control restores
+`cache.go`, `table.go`, `backplane.go` and `l2.go` from the revision at
+the top of the samples with a Go build overlay. Each of 12 blocks
+alternates which binary runs first at each CPU setting. Each sample
+contains 200 groups. Reproduce the current implementation with
+
+```sh
+REDIS_SERVER=/path/to/redis-server go test -run='^$' -bench='^BenchmarkRedisColdGet$' -benchtime=200x -cpu=1,2 -benchmem ./l2redis
+```
+
+| Callers | Go CPUs | Reads per group, control → shared | Group µs, control → shared | Paired time ratio [3rd, 10th] | Allocations per group, control → shared |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 1 → 1 | 58 → 77 | 1.24 [0.98, 1.72] | 16 → 22 |
+| 1 | 2 | 1 → 1 | 74 → 139 | 2.04 [1.21, 3.65] | 16 → 22 |
+| 64 | 1 | 29.2 → 1 | 1,725 → 294 | 0.17 [0.10, 0.23] | 361.5 → 22 |
+| 64 | 2 | 55.2 → 1 | 2,652 → 377 | 0.14 [0.09, 0.18] | 681.5 → 23 |
+
+The medians count calls to the Redis adapter. Some control callers
+already hit L1 by the time they ran. With sharing, every group did one
+lookup. A lone caller paid six extra allocations and about 520 extra
+bytes for coordinating a cancelable read. The burst used fewer reads,
+allocations and elapsed microseconds at both CPU settings.
+
+These timings include local Unix socket I/O. The CPU quota group was
+throttled in 206 of 207 periods during collection. Scheduling can change
+both the time and the number of callers that reach L2 together. The
+ratios describe this burst on this host. They give little information
+about a remote service or a steady stream of distinct misses.

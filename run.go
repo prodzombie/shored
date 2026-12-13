@@ -7,13 +7,13 @@ import (
 
 // loadResult is either the loader's response or the run's timeout result.
 type loadResult[V any] struct {
-	value    V
-	err      error
-	duration time.Duration
-	loaded   bool      // The source loader ran, even if it failed or panicked.
-	remote   *entry[V] // An L2 hit keeps its original expiration.
-	readErr  error     // Report after releasing waiters.
-	version  string    // Observed before the source load, including on a miss.
+	value             V
+	err               error
+	duration          time.Duration
+	loaded            bool      // The source loader ran, even if it failed or panicked.
+	prepared          *entry[V] // The entry read from or offered to L2, with its original deadlines.
+	conflict          bool      // L2 rejected a write based on an obsolete version.
+	readErr, writeErr error     // Report store errors after releasing waiters.
 }
 
 // run is one loader call in progress for a key. Callers that miss on the

@@ -225,20 +225,17 @@ func (t *table[V]) leave(r *run[V]) (abandoned bool) {
 //
 // Storing the value and removing the run must be one step: a caller arriving
 // in between would find neither and call the loader again.
-func (t *table[V]) complete(now time.Time, r *run[V], e entry[V], store, share bool) (stored, background bool, write publication) {
+func (t *table[V]) complete(now time.Time, r *run[V], e entry[V], store bool) (stored, background bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	background = r.reg.waiters == 0
 	stored = store && !r.reg.superseded && t.store(now, r.key, e, false)
-	if stored && share {
-		write = t.enqueue(r.key)
-	}
 	// A run that was abandoned may finish after a newer run started for the
 	// same key: only remove the registration if it is still r's.
 	if t.runs[r.key] == r {
 		delete(t.runs, r.key)
 	}
-	return stored, background, write
+	return stored, background
 }
 
 // Reserve the next write while the local mutation is still under the
@@ -255,7 +252,7 @@ type publication struct {
 func (t *table[V]) reserveWrite(r *run[V]) publication {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if r.reg.superseded {
+	if t.runs[r.key] != r || r.reg.superseded {
 		return publication{}
 	}
 	return t.enqueue(r.key)

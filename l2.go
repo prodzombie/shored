@@ -11,6 +11,10 @@ import (
 type L2Entry struct {
 	Value     json.RawMessage `json:"value"`
 	ExpiresAt time.Time       `json:"expiresAt"`
+	KeepUntil time.Time       `json:"keepUntil,omitzero"`
+	RefreshAt time.Time       `json:"refreshAt,omitzero"`
+	// RefreshScale is beta times the previous load duration in nanoseconds.
+	RefreshScale float64 `json:"refreshScale,omitempty"`
 }
 
 // L2Store holds entries shared by caches using the same key space and
@@ -40,7 +44,10 @@ func (c *Cache[V]) publish(ctx context.Context, key string, w publication, e *en
 	if err != nil {
 		return err
 	}
-	return c.l2.Set(ctx, key, L2Entry{Value: data, ExpiresAt: e.expiresAt})
+	return c.l2.Set(ctx, key, L2Entry{
+		Value: data, ExpiresAt: e.expiresAt, KeepUntil: e.keepUntil,
+		RefreshAt: e.eagerAt, RefreshScale: e.refreshScale,
+	})
 }
 
 func (c *Cache[V]) readL2(ctx context.Context, key string) (entry[V], bool, error) {
@@ -53,7 +60,10 @@ func (c *Cache[V]) readL2(ctx context.Context, key string) (entry[V], bool, erro
 	if err != nil || !ok || remote.ExpiresAt.Before(c.clock.Now()) {
 		return entry[V]{}, false, err
 	}
-	e := entry[V]{expiresAt: remote.ExpiresAt}
+	e := entry[V]{
+		expiresAt: remote.ExpiresAt, keepUntil: remote.KeepUntil,
+		eagerAt: remote.RefreshAt, refreshScale: remote.RefreshScale,
+	}
 	if err := json.Unmarshal(remote.Value, &e.value); err != nil {
 		return entry[V]{}, false, err
 	}

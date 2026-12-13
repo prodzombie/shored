@@ -324,6 +324,54 @@ func TestL2SkipsPendingInvalidation(t *testing.T) {
 	}
 }
 
+func TestL2KeepsRefreshAndFallbackPolicy(t *testing.T) {
+	ctx := context.Background()
+	for name, policy := range map[string]shored.CallOption{
+		"fixed":         shored.WithRefreshAfter(0.5),
+		"probabilistic": shored.WithProbabilisticRefresh(1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &memoryStore{}
+			clock := fakeclock.New(time.Unix(0, 0))
+			writer := shored.New[int](shored.WithL2(store), shored.WithClock(clock))
+			reader, log, finished := newLoggedCache(shored.WithClock(clock), shored.WithL2(store),
+				shored.WithRand(func() float64 { return 0.1 }))
+			loader := func(context.Context) (int, error) {
+				clock.Advance(time.Second)
+				return 42, nil
+			}
+			stale := shored.WithStaleIfError(12*time.Second, time.Minute)
+			if _, err := writer.GetOrLoad(ctx, "k", loader, shored.WithTTL(10*time.Second), stale, policy); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, err := reader.Get(ctx, "k"); err != nil || !ok {
+				t.Fatalf("promotion: hit %t, %v", ok, err)
+			}
+			clock.Advance(9 * time.Second)
+			if v, err := reader.GetOrLoad(ctx, "k", failingLoader, stale); err != nil || v != 42 {
+				t.Fatalf("refresh hit = (%d, %v)", v, err)
+			}
+			if got := log.only("Refresh"); len(got) != 1 {
+				t.Fatal("no refresh on promoted value")
+			}
+			receive(t, finished, "failed refresh")
+			if got := log.only("BackgroundLoadError"); len(got) != 1 {
+				t.Fatal("refresh did not reach the source")
+			}
+			clock.Advance(2 * time.Second)
+			if v, err := reader.GetOrLoad(ctx, "k", failingLoader, stale); err != nil || v != 42 {
+				t.Fatalf("fallback = (%d, %v), want 42", v, err)
+			}
+			receive(t, finished, "stale fallback")
+			clock.Advance(time.Second + time.Nanosecond)
+			if _, err := reader.GetOrLoad(ctx, "k", failingLoader, stale); err != errDatabaseDown {
+				t.Fatalf("after original max age: %v, want loader error", err)
+			}
+			receive(t, finished, "failed load")
+		})
+	}
+}
+
 func TestL2PromotionKeepsDeadline(t *testing.T) {
 	type item struct{ Name string }
 	ctx := context.Background()

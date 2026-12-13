@@ -145,6 +145,10 @@ func (c *Cache[V]) promote(ctx context.Context, key string, p *promotion[V], com
 			p.read.entry, p.read.found, p.read.version = e, ok, version
 			return
 		}
+		if ctx.Err() != nil {
+			c.table.abandonPromotion(key, p)
+			return
+		}
 	}
 }
 

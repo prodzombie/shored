@@ -36,12 +36,35 @@
   - Fan-in and batching — aggregate access events for policy updates.
   - Structured concurrency — manage background goroutine lifecycles.
   - Lock sharding — reduce contention across independent keys.
-- [ ] Bounded capacity with eviction and frequency-based admission (TinyLFU)
+- [x] Bounded capacity with eviction and frequency-based admission (TinyLFU)
 - [ ] Evaluate buffered access recording and asynchronous eviction-policy maintenance
 - [ ] Benchmark synchronous versus asynchronous eviction-policy maintenance
 - [ ] Distributed second level (L2)
 - [ ] Probabilistic early refresh
 - [x] Cache-wide default TTL jitter
+
+## Bounding local storage
+
+`shored.New[int](shored.WithCapacity(1024))` holds at most 1,024 local
+entries, including stale fallbacks. The limit counts keys. It does not
+bound bytes, active loads or values still held by callers. Omitting the
+option or passing a non-positive limit keeps the cache unbounded.
+
+Writes to an existing key replace it. A new key uses a free slot or
+reclaims the earliest expired entry. If every slot is fresh, the least
+recently used entry is the eviction candidate.
+
+- `Set` always stores the new value.
+- A new load wins only if its estimated request count is higher than
+  the candidate's. A rejected load still returns its result to waiters
+  and reports load success. It emits no local `Set` event.
+
+The [TinyLFU](https://arxiv.org/abs/1512.00727) admission policy counts
+each `Get` and `GetOrLoad` once, including misses. Four rows of byte
+counters give an approximate frequency. The cache periodically halves
+them so old traffic loses influence. Hash collisions can affect admission.
+Lookups always compare the full key. Maintenance is synchronous, so a
+write and its eviction become visible together.
 
 ## Spreading expiration
 

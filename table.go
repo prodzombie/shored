@@ -12,6 +12,7 @@ type table[V any] struct {
 	mu      sync.RWMutex
 	entries map[string]entry[V]
 	runs    map[string]*run[V]
+	policy  *policy
 }
 
 // registration is the part of a run the table keeps track of. Unlike the
@@ -35,7 +36,16 @@ func newTable[V any]() *table[V] {
 	}
 }
 
+// get records one access per Get or GetOrLoad. The recheck in acquire
+// must not count the same request a second time.
 func (t *table[V]) get(key string) (entry[V], bool) {
+	if t.policy != nil {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.policy.freq.record(key)
+		t.policy.touch(key)
+		return t.lookup(key)
+	}
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.lookup(key)
@@ -45,9 +55,7 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 // eager refresh: GetOrLoad can then return it without starting or joining a
 // run.
 func (t *table[V]) hit(key string, now time.Time) (V, bool) {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	e, ok := t.lookup(key)
+	e, ok := t.get(key)
 	if !ok || !e.isFresh(now) || e.isDue(now) {
 		var zero V
 		return zero, false
@@ -56,10 +64,10 @@ func (t *table[V]) hit(key string, now time.Time) (V, bool) {
 }
 
 // set stores e for key, superseding any run in progress for key.
-func (t *table[V]) set(key string, e entry[V]) {
+func (t *table[V]) set(now time.Time, key string, e entry[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.store(key, e)
+	t.store(now, key, e, true)
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
 	}
@@ -69,6 +77,15 @@ func (t *table[V]) set(key string, e entry[V]) {
 func (t *table[V]) remove(key string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.discard(key)
+}
+
+// Deletion and eviction both retire the entry and prevent a pending
+// refresh or stale fallback from putting it back. The caller holds mu.
+func (t *table[V]) discard(key string) {
+	if t.policy != nil {
+		t.policy.remove(key)
+	}
 	delete(t.entries, key)
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
@@ -85,6 +102,9 @@ func (t *table[V]) expire(key string) {
 		// from now on, even at the instant Expire is called.
 		e.expiresAt = time.Time{}
 		t.entries[key] = e
+		if t.policy != nil {
+			t.policy.reschedule(key, e.expiresAt)
+		}
 	}
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
@@ -150,14 +170,11 @@ func (t *table[V]) leave(r *run[V]) (abandoned bool) {
 //
 // Storing the value and removing the run must be one step: a caller arriving
 // in between would find neither and call the loader again.
-func (t *table[V]) complete(r *run[V], e entry[V], store bool) (stored, background bool) {
+func (t *table[V]) complete(now time.Time, r *run[V], e entry[V], store bool) (stored, background bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	background = r.reg.waiters == 0
-	stored = store && !r.reg.superseded
-	if stored {
-		t.store(r.key, e)
-	}
+	stored = store && !r.reg.superseded && t.store(now, r.key, e, false)
 	// A run that was abandoned may finish after a newer run started for the
 	// same key: only remove the registration if it is still r's.
 	if t.runs[r.key] == r {
@@ -186,17 +203,15 @@ func (t *table[V]) unregister(r *run[V]) {
 // storeWhileRunning stores e only while r is still the run in progress for
 // its key and was not superseded: neither r's fresh value, if it finished in
 // the meantime, nor a newer write may be overwritten.
-func (t *table[V]) storeWhileRunning(r *run[V], e entry[V]) {
+func (t *table[V]) storeWhileRunning(now time.Time, r *run[V], e entry[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.runs[r.key] == r && !r.reg.superseded {
-		t.store(r.key, e)
+		t.store(now, r.key, e, false)
 	}
 }
 
-// lookup returns the entry for key on behalf of a caller reading it. Every
-// read by Get or GetOrLoad goes through it, so there is one place that sees
-// each key being used. expire does not: changing a value is not using it.
+// lookup checks for a value without updating the policy.
 // The caller must hold the lock, for reading at least.
 func (t *table[V]) lookup(key string) (entry[V], bool) {
 	e, ok := t.entries[key]
@@ -207,6 +222,17 @@ func (t *table[V]) lookup(key string) (entry[V], bool) {
 // goes through it, so there is one place that sees each key being added.
 // expire does not: it only changes when an existing value expires.
 // The caller must hold the lock.
-func (t *table[V]) store(key string, e entry[V]) {
+func (t *table[V]) store(now time.Time, key string, e entry[V], force bool) bool {
+	if p := t.policy; p != nil {
+		victim, ok := p.admit(key, now, force)
+		if !ok {
+			return false
+		}
+		if victim != nil {
+			t.discard(victim.key)
+		}
+		p.store(key, e.expiresAt)
+	}
 	t.entries[key] = e
+	return true
 }

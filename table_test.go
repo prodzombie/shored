@@ -17,9 +17,9 @@ func TestStoreWhileRunningKeepsValueOfFinishedRun(t *testing.T) {
 	if !started {
 		t.Fatalf("acquire on an empty table: did not start a run")
 	}
-	tbl.complete(r, entry[int]{value: 7, expiresAt: now.Add(time.Minute)}, true)
+	tbl.complete(now, r, entry[int]{value: 7, expiresAt: now.Add(time.Minute)}, true)
 
-	tbl.storeWhileRunning(r, entry[int]{value: 42, expiresAt: now.Add(time.Minute)})
+	tbl.storeWhileRunning(now, r, entry[int]{value: 42, expiresAt: now.Add(time.Minute)})
 
 	if e, ok := tbl.get("answer"); !ok || e.value != 7 {
 		t.Fatalf("get after a late storeWhileRunning: got (%d, %t), want the finished run's (7, true)", e.value, ok)

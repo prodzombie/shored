@@ -38,7 +38,7 @@
   - Lock sharding — reduce contention across independent keys.
 - [x] Bounded capacity with eviction and frequency-based admission (TinyLFU)
 - [ ] Evaluate buffered access recording and asynchronous eviction-policy maintenance
-- [ ] Benchmark synchronous versus asynchronous eviction-policy maintenance
+- [x] Benchmark synchronous versus asynchronous eviction-policy maintenance
 - [x] Distributed second level (L2)
 - [x] Probabilistic early refresh
 - [x] Cache-wide default TTL jitter
@@ -119,12 +119,17 @@ and `-4` uses four. `COUNT` controls samples per invocation and defaults to one.
 | GetHitDisjoint | Each worker cycles through its own contiguous slice of the preloaded keys and checks each value. The workers metric records GOMAXPROCS. Compare one and several CPUs when evaluating lock sharding. |
 | LoadShared | Eight goroutines request one absent key. A join hook releases the loader when seven other callers attach. One operation includes group launch, coordination and completion. Every caller checks the value and the fixture checks the load and join counts. |
 | LoadDistinct | Eight goroutines request eight absent keys. Each loader sleeps for one millisecond to simulate waiting on I/O. Each key must load once and return its own value. Compare group time with the mean of each group's peak active loaders when evaluating a concurrency limit. |
-| ReuseScan | An empty cache receives four rounds. Each round cycles through hot-0 to hot-15 four times, then scans 32 new keys in order. One operation replays all 384 requests. The current unbounded cache has 144 distinct keys, 144 loads and 240 hits. |
+| LoadLimited | The same eight distinct loads share two semaphore slots at the source. |
+| ReadLocks | One or sixteen tables serve hot and disjoint reads, with and without a shared cache lifecycle lock. |
+| ReuseScan | An empty cache receives four rounds. Each round cycles through hot-0 to hot-15 four times, then scans 32 new keys in order. One operation replays all 384 requests. The unbounded cache has 144 distinct keys, 144 loads and 240 hits. |
+| PolicyReads | A full 16,384-entry table serves hot or disjoint reads. Compare synchronous access recording with three worker variants. |
+| PolicyReplay | A 32-entry table replays the reuse scan and a version with different hot keys each round. Check values, capacity, hits and discarded updates. |
 
-Load groups and trace replays get a fresh cache, with creation and shutdown
-outside the timer. The trace is synthetic. For a future admission experiment,
-retain its exact order, record a capacity below 144 keys, and compare hits per
-replay alongside time and allocations.
+Load groups and ReuseScan get a fresh cache, with creation and shutdown
+outside the timer. The policy variants include worker startup and drain.
+See the [comparison method](benchmarks/README.md), [paired measurements](benchmarks/results.md)
+and [raw samples](benchmarks/samples.txt) for timings, allocations,
+hit counts and the limits of the synthetic workloads.
 
 ### Comparing revisions
 

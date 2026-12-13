@@ -1,9 +1,11 @@
 package shored
 
 import (
+	"container/heap"
 	"container/list"
 	"hash/maphash"
 	"math/bits"
+	"time"
 )
 
 // A bounded table keeps one node per resident, most recently used first.
@@ -11,22 +13,26 @@ import (
 type policy struct {
 	capacity int
 	order    list.List
-	index    map[string]*list.Element
+	index    map[string]*resident
+	expiry   deadlines
 	freq     sketch
 }
 
 func newPolicy(capacity int) *policy {
-	return &policy{capacity: capacity, index: make(map[string]*list.Element), freq: newSketch(capacity)}
+	return &policy{capacity: capacity, index: make(map[string]*resident), freq: newSketch(capacity)}
 }
 
-// TinyLFU compares the request frequencies of an incoming key and the
-// least recently used resident. Ties keep the resident.
-func (p *policy) admit(key string) bool {
+// An expired entry always gives way. Otherwise TinyLFU compares the
+// incoming key to the least recently used resident. Ties keep the resident.
+func (p *policy) admit(key string, now time.Time, force bool) (victim *resident, ok bool) {
 	if p.order.Len() < p.capacity || p.index[key] != nil {
-		return true
+		return nil, true
 	}
-	victim := p.order.Back().Value.(string)
-	return p.freq.estimate(key) > p.freq.estimate(victim)
+	if oldest := p.expiry[0]; oldest.deadline.Before(now) {
+		return oldest, true
+	}
+	victim = p.order.Back().Value.(*resident)
+	return victim, force || p.freq.estimate(key) > p.freq.estimate(victim.key)
 }
 
 // Four rows of saturating counters estimate request counts even for
@@ -80,18 +86,64 @@ func (s *sketch) estimate(key string) uint8 {
 	return count
 }
 
-func (p *policy) touch(key string) bool {
-	node := p.index[key]
-	if node == nil {
-		return false
+func (p *policy) touch(key string) {
+	if r := p.index[key]; r != nil {
+		p.order.MoveToFront(r.node)
 	}
-	p.order.MoveToFront(node)
-	return true
+}
+
+func (p *policy) store(key string, deadline time.Time) {
+	if r := p.index[key]; r != nil {
+		p.order.MoveToFront(r.node)
+		p.reschedule(key, deadline)
+		return
+	}
+	r := &resident{key: key, deadline: deadline}
+	r.node = p.order.PushFront(r)
+	p.index[key] = r
+	heap.Push(&p.expiry, r)
+}
+
+func (p *policy) reschedule(key string, deadline time.Time) {
+	r := p.index[key]
+	r.deadline = deadline
+	heap.Fix(&p.expiry, r.pos)
 }
 
 func (p *policy) remove(key string) {
-	if node := p.index[key]; node != nil {
-		p.order.Remove(node)
+	if r := p.index[key]; r != nil {
+		p.order.Remove(r.node)
+		heap.Remove(&p.expiry, r.pos)
 		delete(p.index, key)
 	}
+}
+
+// Each resident has one position in both orders. Updating a deadline in
+// place keeps the heap bounded even if the same key is written repeatedly.
+type resident struct {
+	key      string
+	node     *list.Element
+	deadline time.Time
+	pos      int
+}
+
+type deadlines []*resident
+
+func (d deadlines) Len() int           { return len(d) }
+func (d deadlines) Less(i, j int) bool { return d[i].deadline.Before(d[j].deadline) }
+func (d deadlines) Swap(i, j int) {
+	d[i], d[j] = d[j], d[i]
+	d[i].pos, d[j].pos = i, j
+}
+func (d *deadlines) Push(x any) {
+	r := x.(*resident)
+	r.pos = len(*d)
+	*d = append(*d, r)
+}
+func (d *deadlines) Pop() any {
+	last := len(*d) - 1
+	r := (*d)[last]
+	(*d)[last] = nil
+	*d = (*d)[:last]
+	return r
 }

@@ -64,10 +64,10 @@ func (t *table[V]) hit(key string, now time.Time) (V, bool) {
 }
 
 // set stores e for key, superseding any run in progress for key.
-func (t *table[V]) set(key string, e entry[V]) {
+func (t *table[V]) set(now time.Time, key string, e entry[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.store(key, e)
+	t.store(now, key, e, true)
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
 	}
@@ -102,6 +102,9 @@ func (t *table[V]) expire(key string) {
 		// from now on, even at the instant Expire is called.
 		e.expiresAt = time.Time{}
 		t.entries[key] = e
+		if t.policy != nil {
+			t.policy.reschedule(key, e.expiresAt)
+		}
 	}
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
@@ -167,17 +170,11 @@ func (t *table[V]) leave(r *run[V]) (abandoned bool) {
 //
 // Storing the value and removing the run must be one step: a caller arriving
 // in between would find neither and call the loader again.
-func (t *table[V]) complete(r *run[V], e entry[V], store bool) (stored, background bool) {
+func (t *table[V]) complete(now time.Time, r *run[V], e entry[V], store bool) (stored, background bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	background = r.reg.waiters == 0
-	stored = store && !r.reg.superseded
-	if stored && t.policy != nil {
-		stored = t.policy.admit(r.key)
-	}
-	if stored {
-		t.store(r.key, e)
-	}
+	stored = store && !r.reg.superseded && t.store(now, r.key, e, false)
 	// A run that was abandoned may finish after a newer run started for the
 	// same key: only remove the registration if it is still r's.
 	if t.runs[r.key] == r {
@@ -206,11 +203,11 @@ func (t *table[V]) unregister(r *run[V]) {
 // storeWhileRunning stores e only while r is still the run in progress for
 // its key and was not superseded: neither r's fresh value, if it finished in
 // the meantime, nor a newer write may be overwritten.
-func (t *table[V]) storeWhileRunning(r *run[V], e entry[V]) {
+func (t *table[V]) storeWhileRunning(now time.Time, r *run[V], e entry[V]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.runs[r.key] == r && !r.reg.superseded {
-		t.store(r.key, e)
+		t.store(now, r.key, e, false)
 	}
 }
 
@@ -225,13 +222,17 @@ func (t *table[V]) lookup(key string) (entry[V], bool) {
 // goes through it, so there is one place that sees each key being added.
 // expire does not: it only changes when an existing value expires.
 // The caller must hold the lock.
-func (t *table[V]) store(key string, e entry[V]) {
-	if p := t.policy; p != nil && !p.touch(key) {
-		if p.order.Len() == p.capacity {
-			victim := p.order.Back().Value.(string)
-			t.discard(victim)
+func (t *table[V]) store(now time.Time, key string, e entry[V], force bool) bool {
+	if p := t.policy; p != nil {
+		victim, ok := p.admit(key, now, force)
+		if !ok {
+			return false
 		}
-		p.index[key] = p.order.PushFront(key)
+		if victim != nil {
+			t.discard(victim.key)
+		}
+		p.store(key, e.expiresAt)
 	}
 	t.entries[key] = e
+	return true
 }

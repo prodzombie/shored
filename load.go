@@ -59,8 +59,9 @@ func (c *Cache[V]) coordinate(ctx context.Context, r *run[V], completed <-chan l
 		c.finish(ctx, r, result, lifetime)
 	case <-lifetime.C():
 		r.cancel()
-		e, store := r.failureEntry(c.clock.Now())
-		c.table.complete(r, e, store)
+		now := c.clock.Now()
+		e, store := r.failureEntry(now)
+		c.table.complete(now, r, e, store)
 		r.release(loadResult[V]{err: ErrLoadTimeout})
 		c.emit.notify(c.emit.events.LoadLifetimeExpired, ctx, r.key)
 	}
@@ -130,11 +131,12 @@ func (c *Cache[V]) await(ctx context.Context, r *run[V], cfg callConfig) (V, err
 		c.leave(r)
 		c.emit.loadTimeout(ctx, r.key)
 		// Check again now: the max age may have passed while waiting.
-		e, ok := r.fallback(c.clock.Now(), cfg)
+		now := c.clock.Now()
+		e, ok := r.fallback(now, cfg)
 		if !ok {
 			return zero, ErrLoadTimeout
 		}
-		c.table.storeWhileRunning(r, e)
+		c.table.storeWhileRunning(now, r, e)
 		c.emit.staleIfError(ctx, r.key)
 		return e.value, nil
 	}
@@ -155,15 +157,16 @@ func (c *Cache[V]) leave(r *run[V]) {
 // The loader's error is kept, so each caller can apply its own stale-if-error.
 func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], lifetime Timer) {
 	var e entry[V]
+	now := c.clock.Now()
 	store := result.err == nil
 	if store {
-		e = c.newEntry(result.value, r.cfg)
+		e = c.newEntry(now, result.value, r.cfg)
 	} else {
 		var zero V
 		result.value = zero
-		e, store = r.failureEntry(c.clock.Now())
+		e, store = r.failureEntry(now)
 	}
-	stored, background := c.table.complete(r, e, store)
+	stored, background := c.table.complete(now, r, e, store)
 	if lifetime != nil {
 		lifetime.Stop()
 	}

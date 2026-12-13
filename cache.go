@@ -127,7 +127,9 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOpt
 		return ErrClosed
 	}
 	defer c.leaveCall()
-	c.table.set(key, c.newEntry(value, c.resolve(opts)))
+	cfg := c.resolve(opts)
+	now := c.clock.Now()
+	c.table.set(now, key, c.newEntry(now, value, cfg))
 	c.emit.set(ctx, key)
 	return nil
 }

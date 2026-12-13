@@ -19,8 +19,7 @@ type entry[V any] struct {
 }
 
 // newEntry builds the entry for value under cfg, starting now.
-func (c *Cache[V]) newEntry(value V, cfg callConfig) entry[V] {
-	now := c.clock.Now()
+func (c *Cache[V]) newEntry(now time.Time, value V, cfg callConfig) entry[V] {
 	ttl := cfg.ttl
 	if cfg.ttlJitter > 0 && cfg.ttlJitter < 1 {
 		ttl -= time.Duration(float64(ttl) * cfg.ttlJitter * c.rand())

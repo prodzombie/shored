@@ -103,6 +103,58 @@ func TestEvictionSupersedesRefresh(t *testing.T) {
 	}
 }
 
+func TestAdmissionReusesExpiredSlot(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name                           string
+		age                            time.Duration
+		expire, replace, wantAdmission bool
+	}{
+		{"at deadline", time.Second, false, false, false},
+		{"past deadline", time.Second + time.Nanosecond, false, false, true},
+		{"explicit expiration", 0, true, false, true},
+		{"renewed", 2 * time.Second, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := fakeclock.New(time.Unix(0, 0))
+			c := shored.New[int](shored.WithCapacity(2), shored.WithClock(clock))
+			for _, key := range []string{"fresh", "hot"} {
+				if err := c.Set(ctx, key, 1); err != nil {
+					t.Fatal(err)
+				}
+				for range 3 {
+					if _, ok, err := c.Get(ctx, key); err != nil || !ok {
+						t.Fatalf("warm %s = (hit %t, %v)", key, ok, err)
+					}
+				}
+			}
+			if err := c.Set(ctx, "hot", 2, shored.WithTTL(time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if tc.expire {
+				if err := c.Expire(ctx, "hot"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.replace {
+				if err := c.Set(ctx, "hot", 3); err != nil {
+					t.Fatal(err)
+				}
+			}
+			clock.Advance(tc.age)
+			if _, err := c.GetOrLoad(ctx, "new", func(context.Context) (int, error) { return 4, nil }); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, err := c.Get(ctx, "new"); err != nil || ok != tc.wantAdmission {
+				t.Errorf("new = (hit %t, %v), want hit %t", ok, err, tc.wantAdmission)
+			}
+			if _, ok, err := c.Get(ctx, "fresh"); err != nil || !ok {
+				t.Errorf("fresh key = (hit %t, %v), want hit", ok, err)
+			}
+		})
+	}
+}
+
 func TestSetAtCapacityEvictsLeastRecentlyUsed(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int](shored.WithCapacity(2))

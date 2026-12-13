@@ -129,7 +129,11 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOpt
 	defer c.leaveCall()
 	cfg := c.resolve(opts)
 	now := c.clock.Now()
-	c.table.set(now, key, c.newEntry(now, value, cfg))
+	e := c.newEntry(now, value, cfg)
+	c.table.set(now, key, e)
+	if c.l2 != nil {
+		c.writeL2(ctx, key, e)
+	}
 	c.emit.set(ctx, key)
 	return nil
 }
@@ -166,6 +170,12 @@ func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	}
 	defer c.leaveCall()
 	e, ok := c.table.get(key)
+	if c.l2 != nil && (!ok || !e.isFresh(c.clock.Now())) {
+		e, ok, _ = c.readL2(ctx, key)
+		if ok {
+			c.table.promote(c.clock.Now(), key, e)
+		}
+	}
 	if !ok || !e.isFresh(c.clock.Now()) {
 		c.emit.miss(ctx, key)
 		var zero V

@@ -51,6 +51,16 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 	return t.lookup(key)
 }
 
+// promote subjects an L2 hit to the same capacity limit as a loaded
+// value, without superseding a local loader.
+func (t *table[V]) promote(now time.Time, key string, e entry[V]) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if old, ok := t.entries[key]; !ok || !old.isFresh(now) {
+		t.store(now, key, e, false)
+	}
+}
+
 // set stores e for key, superseding any run in progress for key.
 func (t *table[V]) set(now time.Time, key string, e entry[V]) {
 	t.mu.Lock()

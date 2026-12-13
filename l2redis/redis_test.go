@@ -1,6 +1,7 @@
 package l2redis_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -19,7 +20,7 @@ import (
 )
 
 // Start an isolated server with no TCP listener or persistent files.
-func server(t *testing.T) func() *redis.Client {
+func server(t testing.TB) func() *redis.Client {
 	t.Helper()
 	bin := os.Getenv("REDIS_SERVER")
 	if bin == "" {
@@ -33,13 +34,17 @@ func server(t *testing.T) func() *redis.Client {
 	socket := filepath.Join(dir, "r.sock")
 	cmd := exec.Command(bin, "--port", "0", "--unixsocket", socket,
 		"--dir", dir, "--save", "", "--appendonly", "no")
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	var logs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &logs, &logs
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		if t.Failed() {
+			t.Log(logs.String())
+		}
 	})
 	client := func() *redis.Client {
 		c := redis.NewClient(&redis.Options{Network: "unix", Addr: socket, MaxRetries: -1})

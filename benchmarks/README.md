@@ -225,3 +225,48 @@ throttled in 206 of 207 periods during collection. Scheduling can change
 both the time and the number of callers that reach L2 together. The
 ratios describe this burst on this host. They give little information
 about a remote service or a steady stream of distinct misses.
+
+## Limiting backplane refreshes
+
+[Raw samples and environment](backplane.txt) · [Benchmark](../benchmark_backplane_test.go)
+
+The cache receives 256 Set messages for distinct resident keys. The
+in-memory store holds refresh replies until the listener processes the
+last update. Callers then read every sixteenth key, starting at key zero,
+or read all 256 in order. The timer includes notification delivery,
+demand, shutdown and the final drain. Setup and seeding are outside it.
+Each iteration checks the new values and both kinds of read counts.
+
+The control has 256 slots so the entire burst can start. The other
+settings use the default limit of 16 or disable background reads. Each
+of 12 blocks used 100 bursts per configuration, running the six
+permutations of the three limits twice at each CPU setting and revisit
+count. The time columns give the median microseconds per burst. The
+paired ratios compare each limit to 256 at the same CPU setting and
+show the third and tenth ordered ratios in brackets.
+
+| Revisited | Limit | Background + demand reads | 1 CPU µs | 1 CPU ratio | 2 CPUs µs | 2 CPUs ratio | Allocations on 2 CPUs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 256 | 256 + 0 | 970 | 1.00 | 927 | 1.00 | 1,069.5 |
+| 16 | 16 | 16 + 15 | 246 | 0.25 [0.24, 0.29] | 335 | 0.34 [0.28, 0.40] | 178 |
+| 16 | 0 | 0 + 16 | 174 | 0.18 [0.15, 0.21] | 212 | 0.22 [0.17, 0.24] | 114 |
+| 256 | 256 | 256 + 0 | 1,004 | 1.00 | 1,110 | 1.00 | 1,069.5 |
+| 256 | 16 | 16 + 240 | 1,033 | 1.05 [0.95, 1.24] | 1,253 | 1.15 [0.97, 1.34] | 1,753 |
+| 256 | 0 | 0 + 256 | 1,113 | 1.05 [0.97, 1.43] | 1,122 | 1.12 [0.89, 1.30] | 1,794 |
+
+With sparse reuse, only one of the first 16 refreshed keys is requested.
+The default avoids 225 reads per burst compared with refreshing all
+keys. Waiting entirely for demand saves a further 15. When every key
+is requested, all limits do 256 reads. Limiting background work shifts
+more reads onto the request path and increases allocations. The time
+intervals for full reuse all include parity.
+
+This model fixes the order of updates and holds back the first replies.
+An actual store can free slots mid-burst. Network latency, connection
+pool contention and the order in which keys are requested will affect
+the trade-off. The shared CPU group was throttled in 49 of 242 periods.
+Replay the workloads with
+
+```sh
+make bench BENCH='^BenchmarkBackplaneBurst$' TIME=100x CPU=1,2
+```

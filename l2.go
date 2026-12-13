@@ -26,6 +26,16 @@ type L2Store interface {
 	Delete(ctx context.Context, key string) error
 }
 
+// VersionedL2Store prevents a slow loader from overwriting a newer
+// mutation, even when its cache missed the notification. GetForLoad
+// returns a nonempty, opaque version even for a missing key. SetIfVersion
+// must compare and replace atomically. A mismatch returns false, nil.
+type VersionedL2Store interface {
+	L2Store
+	GetForLoad(ctx context.Context, key string) (entry L2Entry, version string, found bool, err error)
+	SetIfVersion(ctx context.Context, key string, e L2Entry, version string) (bool, error)
+}
+
 // WithL2 adds a best-effort shared second level. The cache owner retains
 // ownership of the store.
 func WithL2(store L2Store) Option {
@@ -33,30 +43,46 @@ func WithL2(store L2Store) Option {
 }
 
 func (c *Cache[V]) publish(ctx context.Context, key string, w publication, e *entry[V]) error {
+	_, err := c.writeL2(ctx, key, w, e, "")
+	return err
+}
+
+func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *entry[V], version string) (bool, error) {
 	if w.previous != nil {
 		<-w.previous
 	}
 	defer c.table.published(key, w)
 	if e == nil {
-		return c.l2.Delete(ctx, key)
+		return true, c.l2.Delete(ctx, key)
 	}
 	data, err := json.Marshal(e.value)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return c.l2.Set(ctx, key, L2Entry{
+	remote := L2Entry{
 		Value: data, ExpiresAt: e.expiresAt, KeepUntil: e.keepUntil,
 		RefreshAt: e.eagerAt, RefreshScale: e.refreshScale,
-	})
+	}
+	if version != "" {
+		return c.l2.(VersionedL2Store).SetIfVersion(ctx, key, remote, version)
+	}
+	return true, c.l2.Set(ctx, key, remote)
 }
 
-func (c *Cache[V]) readL2(ctx context.Context, key string) (entry[V], bool, error) {
+func (c *Cache[V]) readL2(ctx context.Context, key string, version *string) (entry[V], bool, error) {
 	// A local write can already be visible while the store still
 	// contains the previous value. Treat it as unavailable until caught up.
 	if c.table.writing(key) {
 		return entry[V]{}, false, nil
 	}
-	remote, ok, err := c.l2.Get(ctx, key)
+	var remote L2Entry
+	var ok bool
+	var err error
+	if s, versioned := c.l2.(VersionedL2Store); versioned && version != nil {
+		remote, *version, ok, err = s.GetForLoad(ctx, key)
+	} else {
+		remote, ok, err = c.l2.Get(ctx, key)
+	}
 	if err != nil || !ok || remote.ExpiresAt.Before(c.clock.Now()) {
 		return entry[V]{}, false, err
 	}

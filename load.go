@@ -82,7 +82,7 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 	// Only the owner of the run consults L2. A refresh already has a
 	// fresh value and must reach the source to replace it.
 	if c.l2 != nil && !r.eager {
-		e, ok, err := c.readL2(ctx, r.key)
+		e, ok, err := c.readL2(ctx, r.key, &result.version)
 		result.readErr = err
 		if ctx.Err() != nil {
 			result.err = ctx.Err()
@@ -192,11 +192,24 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 		e, store = r.failureEntry(now)
 	}
 	share := result.loaded && result.err == nil
-	stored, background, w := c.table.complete(now, r, e, store, share)
 	if lifetime != nil {
 		lifetime.Stop()
 	}
 	var writeErr error
+	if _, versioned := c.l2.(VersionedL2Store); share && versioned {
+		share = false
+		if result.version != "" && result.readErr == nil {
+			if w := c.table.reserveWrite(r); w.done != nil {
+				var accepted bool
+				accepted, writeErr = c.writeL2(ctx, r.key, w, &e, result.version)
+				// An I/O error leaves the local result usable. A definite
+				// conflict means the store knows about a newer mutation.
+				store = accepted || writeErr != nil
+				now = c.clock.Now()
+			}
+		}
+	}
+	stored, background, w := c.table.complete(now, r, e, store, share)
 	if w.done != nil {
 		writeErr = c.publish(ctx, r.key, w, &e)
 	}

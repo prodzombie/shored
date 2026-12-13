@@ -13,6 +13,7 @@ type loadResult[V any] struct {
 	loaded   bool      // The source loader ran, even if it failed or panicked.
 	remote   *entry[V] // An L2 hit keeps its original expiration.
 	readErr  error     // Report after releasing waiters.
+	version  string    // Observed before the source load, including on a miss.
 }
 
 // run is one loader call in progress for a key. Callers that miss on the

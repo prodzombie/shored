@@ -79,9 +79,10 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 		}
 		complete(result)
 	}()
-	// Only the owner of the run consults L2. A refresh already has a
-	// fresh value and must reach the source to replace it.
-	if c.l2 != nil && !r.eager {
+	// A refresh needs the version before calling the source, even
+	// though it already has a fresh value and ignores a shared hit.
+	_, versioned := c.l2.(VersionedL2Store)
+	if c.l2 != nil && (!r.eager || versioned) {
 		e, ok, err := c.readL2(ctx, r.key, &result.version)
 		result.readErr = err
 		if ctx.Err() != nil {
@@ -89,7 +90,7 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 			returned = true
 			return
 		}
-		if ok {
+		if ok && !r.eager {
 			result.value, result.remote = e.value, &e
 			returned = true
 			return

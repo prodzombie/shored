@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/prodzombie/shored"
+	"github.com/prodzombie/shored/fakeclock"
 )
 
 // Tests change the version only while the loader is stopped at a gate.
@@ -67,5 +68,41 @@ func TestLoaderRespectsL2Version(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestVersionedEarlyRefresh(t *testing.T) {
+	for _, conflict := range []bool{false, true} {
+		clock := fakeclock.New(time.Unix(1, 0))
+		store := &versionStore{version: "start"}
+		c, _, done := newLoggedCache(shored.WithClock(clock), shored.WithL2(store))
+		ctx := t.Context()
+		if err := c.Set(ctx, "k", 1, shored.WithTTL(time.Minute), shored.WithRefreshAfter(0.5)); err != nil {
+			t.Fatal(err)
+		}
+		clock.Advance(31 * time.Second)
+		g := newGate()
+		if got, err := c.GetOrLoad(ctx, "k", g.loader(2, nil)); err != nil || got != 1 {
+			t.Fatalf("early hit = %d, %v", got, err)
+		}
+		receive(t, g.started, "source")
+		if reads := store.reads.Load(); reads != 1 {
+			t.Errorf("before refresh: %d version lookups, want 1", reads)
+		}
+		want := 2
+		if conflict {
+			store.version = "replaced"
+			want = 3
+			if err := store.Set(ctx, "k", shored.L2Entry{Value: []byte("3"), ExpiresAt: clock.Now().Add(time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		close(g.release)
+		receive(t, done, "refresh")
+		peer := shored.New[int](shored.WithClock(clock), shored.WithL2(store))
+		if got, ok, err := peer.Get(ctx, "k"); err != nil || !ok || got != want {
+			t.Errorf("peer got %d, %t, %v; want %d", got, ok, err, want)
+		}
+		c.Close()
 	}
 }

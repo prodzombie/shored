@@ -30,13 +30,14 @@ type bufferedPolicy struct {
 	table            *table[int]
 	records          chan accessRecord
 	drop             bool
+	batchSize        int
 	dropped          atomic.Int64
 	done             chan struct{}
 	applied, batches int // read only after drain
 }
 
-func newBufferedPolicy(t *table[int]) *bufferedPolicy {
-	b := &bufferedPolicy{table: t, records: make(chan accessRecord, policyBatch), done: make(chan struct{})}
+func newBufferedPolicy(t *table[int], size int, drop bool) *bufferedPolicy {
+	b := &bufferedPolicy{table: t, records: make(chan accessRecord, policyBatch), done: make(chan struct{}), batchSize: size, drop: drop}
 	go b.run()
 	return b
 }
@@ -66,10 +67,10 @@ func (b *bufferedPolicy) drain() {
 
 func (b *bufferedPolicy) run() {
 	defer close(b.done)
-	batch := make([]accessRecord, 0, policyBatch)
+	batch := make([]accessRecord, 0, b.batchSize)
 	for k := range b.records {
 		batch = append(batch, k)
-		if len(batch) == policyBatch {
+		if len(batch) == b.batchSize {
 			b.apply(batch)
 			batch = batch[:0]
 		}
@@ -95,7 +96,7 @@ func (b *bufferedPolicy) apply(batch []accessRecord) {
 
 func TestBufferedPolicyDrains(t *testing.T) {
 	table := policyFixture(32, "a", "b", "c", "d")
-	recorder := newBufferedPolicy(table)
+	recorder := newBufferedPolicy(table, policyBatch, false)
 	var producers sync.WaitGroup
 	for i, k := range []string{"b", "c", "d", "missing"} {
 		producers.Add(1)
@@ -135,7 +136,7 @@ func TestBufferedPolicyReplacement(t *testing.T) {
 		if hit {
 			put("a", 1)
 		}
-		recorder := newBufferedPolicy(table)
+		recorder := newBufferedPolicy(table, policyBatch, false)
 		recorder.get("a")
 		table.remove("a")
 		put("a", 2)
@@ -152,7 +153,7 @@ func TestBufferedPolicyReplacement(t *testing.T) {
 
 func TestBufferedPolicyFullQueue(t *testing.T) {
 	table := policyFixture(2, "a", "b")
-	recorder := &bufferedPolicy{table: table, records: make(chan accessRecord, 1), done: make(chan struct{}), drop: true}
+	recorder := &bufferedPolicy{table: table, records: make(chan accessRecord, 1), done: make(chan struct{}), drop: true, batchSize: policyBatch}
 	recorder.get("a")
 	if e, ok := recorder.get("b"); !ok || e.value != 1 {
 		t.Errorf("overloaded read = %d, %t", e.value, ok)
@@ -167,5 +168,26 @@ func TestBufferedPolicyFullQueue(t *testing.T) {
 	}
 	if len(table.entries) != 2 {
 		t.Fatal("dropped access changed residency")
+	}
+}
+
+func TestPolicyBatchSize(t *testing.T) {
+	for _, size := range []int{1, policyBatch} {
+		table := policyFixture(2, "a", "b")
+		recorder := newBufferedPolicy(table, size, false)
+		for i := range 33 {
+			k := "a"
+			if i%2 == 1 {
+				k = "b"
+			}
+			recorder.get(k)
+		}
+		recorder.drain()
+		if recorder.batches != (33+size-1)/size || recorder.applied != 33 || recorder.dropped.Load() != 0 {
+			t.Errorf("size %d: %d batches for %d applied", size, recorder.batches, recorder.applied)
+		}
+		if table.policy.order.Front().Value.(*resident).key != "a" {
+			t.Errorf("size %d lost last hit", size)
+		}
 	}
 }

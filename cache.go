@@ -142,7 +142,8 @@ func (c *Cache[V]) Set(ctx context.Context, key string, value V, opts ...CallOpt
 	e := c.newEntry(now, value, cfg)
 	w := c.table.set(now, key, e)
 	if c.l2 != nil {
-		c.emit.l2Error(ctx, key, "set", c.publish(ctx, key, w, &e))
+		_, err := c.writeL2(ctx, key, w, &e, "")
+		c.emit.l2Error(ctx, key, "set", err)
 	}
 	c.emit.set(ctx, key)
 	return nil
@@ -156,7 +157,7 @@ func (c *Cache[V]) Delete(ctx context.Context, key string) error {
 	defer c.leaveCall()
 	w := c.table.remove(key)
 	if c.l2 != nil {
-		c.emit.l2Error(ctx, key, "delete", c.publish(ctx, key, w, nil))
+		c.emit.l2Error(ctx, key, "delete", c.invalidateL2(ctx, key, w, L2Delete))
 	}
 	c.emit.delete(ctx, key)
 	return nil
@@ -171,7 +172,7 @@ func (c *Cache[V]) Expire(ctx context.Context, key string) error {
 	defer c.leaveCall()
 	w := c.table.expire(key)
 	if c.l2 != nil {
-		c.emit.l2Error(ctx, key, "delete", c.publish(ctx, key, w, nil))
+		c.emit.l2Error(ctx, key, "delete", c.invalidateL2(ctx, key, w, L2Expire))
 	}
 	c.emit.expire(ctx, key)
 	return nil

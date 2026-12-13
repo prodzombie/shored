@@ -22,6 +22,9 @@ type L2Notification struct {
 // close the channel on cancellation. Lost notifications are allowed.
 type L2Backplane interface {
 	Subscribe(ctx context.Context) (<-chan L2Notification, error)
+	// Expire removes the shared entry like Delete, but tells peers to
+	// keep any eligible local fallback.
+	Expire(ctx context.Context, key string) error
 }
 
 func (c *Cache[V]) listen(bus L2Backplane) {

@@ -13,6 +13,7 @@ type notifiedStore struct {
 	shored.L2Store
 	messages chan shored.L2Notification
 	deletes  atomic.Int32
+	expires  atomic.Int32
 }
 
 func (s *notifiedStore) Subscribe(ctx context.Context) (<-chan shored.L2Notification, error) {
@@ -160,5 +161,25 @@ func TestBackplaneDetachesObsoleteLoad(t *testing.T) {
 		}
 		c.Close()
 		receive(t, c.Done(), "shutdown")
+	}
+}
+
+func (s *notifiedStore) Expire(ctx context.Context, key string) error {
+	s.expires.Add(1)
+	return s.L2Store.Delete(ctx, key)
+}
+
+func TestBackplaneForwardsExpiration(t *testing.T) {
+	bus := &notifiedStore{L2Store: &memoryStore{}}
+	c := shored.New[int](shored.WithL2(bus))
+	defer c.Close()
+	if err := c.Expire(t.Context(), "cold"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Delete(t.Context(), "cold"); err != nil {
+		t.Fatal(err)
+	}
+	if bus.expires.Load() != 1 || bus.deletes.Load() != 1 {
+		t.Fatalf("Expire = %d, Delete = %d, want one each", bus.expires.Load(), bus.deletes.Load())
 	}
 }

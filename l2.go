@@ -42,9 +42,15 @@ func WithL2(store L2Store) Option {
 	return func(cfg *config) { cfg.l2 = store }
 }
 
-func (c *Cache[V]) publish(ctx context.Context, key string, w publication, e *entry[V]) error {
-	_, err := c.writeL2(ctx, key, w, e, "")
-	return err
+func (c *Cache[V]) invalidateL2(ctx context.Context, key string, w publication, action L2Action) error {
+	if w.previous != nil {
+		<-w.previous
+	}
+	defer c.table.published(key, w)
+	if bus, ok := c.l2.(L2Backplane); ok && action == L2Expire {
+		return bus.Expire(ctx, key)
+	}
+	return c.l2.Delete(ctx, key)
 }
 
 func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *entry[V], version string) (bool, error) {
@@ -52,9 +58,6 @@ func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *en
 		<-w.previous
 	}
 	defer c.table.published(key, w)
-	if e == nil {
-		return true, c.l2.Delete(ctx, key)
-	}
 	data, err := json.Marshal(e.value)
 	if err != nil {
 		return false, err

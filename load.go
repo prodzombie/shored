@@ -212,7 +212,7 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 	}
 	stored, background, w := c.table.complete(now, r, e, store, share)
 	if w.done != nil {
-		writeErr = c.publish(ctx, r.key, w, &e)
+		_, writeErr = c.writeL2(ctx, r.key, w, &e, "")
 	}
 	r.cancel()
 	c.unregisterLoader(r)

@@ -372,6 +372,38 @@ func TestL2KeepsRefreshAndFallbackPolicy(t *testing.T) {
 	}
 }
 
+func TestCanceledL2ReadSkipsLoader(t *testing.T) {
+	for _, op := range []string{"shutdown", "lifetime"} {
+		t.Run(op, func(t *testing.T) {
+			store := &blockedRead{memoryStore: &memoryStore{}, gate: newGate()}
+			clock := fakeclock.New(time.Unix(0, 0))
+			c, log, _ := newLoggedCache(shored.WithClock(clock), shored.WithL2(store))
+			var called atomic.Bool
+			got := getOrLoadAsync(context.Background(), c, "k", func(ctx context.Context) (int, error) {
+				called.Store(true)
+				return 0, ctx.Err()
+			}, shored.WithLoadLifetime(time.Second))
+			receive(t, store.started, "remote read")
+			want := context.Canceled
+			if op == "lifetime" {
+				clock.Advance(time.Second)
+				want = shored.ErrLoadTimeout
+			} else {
+				c.Close()
+			}
+			if r := receive(t, got, "canceled lookup"); r.err != want {
+				t.Errorf("error = %v, want %v", r.err, want)
+			}
+			c.Close()
+			receive(t, c.Done(), "shutdown")
+			events := log.only("LoadSuccess", "LoadError", "BackgroundLoadSuccess", "BackgroundLoadError")
+			if called.Load() || len(events) != 0 {
+				t.Errorf("loader called %t, events %v, want neither", called.Load(), events)
+			}
+		})
+	}
+}
+
 func TestL2PromotionKeepsDeadline(t *testing.T) {
 	type item struct{ Name string }
 	ctx := context.Background()

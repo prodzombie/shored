@@ -84,12 +84,18 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 	if c.l2 != nil && !r.eager {
 		e, ok, err := c.readL2(ctx, r.key)
 		result.readErr = err
+		if ctx.Err() != nil {
+			result.err = ctx.Err()
+			returned = true
+			return
+		}
 		if ok {
 			result.value, result.remote = e.value, &e
 			returned = true
 			return
 		}
 	}
+	result.loaded = true
 	if r.cfg.refreshBeta > 0 {
 		start := c.clock.Now()
 		result.value, result.err = loader(ctx)
@@ -185,7 +191,7 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 		result.value = zero
 		e, store = r.failureEntry(now)
 	}
-	share := result.err == nil && result.remote == nil
+	share := result.loaded && result.err == nil
 	stored, background, w := c.table.complete(now, r, e, store, share)
 	if lifetime != nil {
 		lifetime.Stop()
@@ -205,9 +211,9 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 // delay them. It reports what the loader did, even after an expiration.
 func (c *Cache[V]) reportCompletion(ctx context.Context, r *run[V], result loadResult[V], stored, background bool) {
 	c.emit.l2Error(ctx, r.key, "get", result.readErr)
-	if result.err != nil {
+	if result.loaded && result.err != nil {
 		c.emit.loadError(ctx, r.key, result.err, background)
-	} else if result.remote == nil {
+	} else if result.loaded {
 		c.emit.loadSuccess(ctx, r.key, background)
 		// A superseded or rejected result was not set.
 		if stored {

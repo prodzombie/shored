@@ -1,6 +1,7 @@
 package shored
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -56,18 +57,46 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 // One in-flight L2 read per key. A mutation retires the registration
 // without changing the answer for callers already waiting on it.
 type promotion[V any] struct {
-	read  syncRead[V]
-	peer  bool // Only a peer refresh can supply a loader's version.
-	retry bool
+	read    syncRead[V]
+	readers int
+	cancel  context.CancelFunc // A peer refresh belongs to the subscription, so this is nil.
+	retry   bool
 }
 
-func (t *table[V]) beginPromotion(key string) (*promotion[V], bool) {
+func (p *promotion[V]) fromPeer() bool { return p.cancel == nil }
+
+// Only the first reader receives the context that starts the lookup.
+func (t *table[V]) beginPromotion(ctx context.Context, key string) (*promotion[V], context.Context) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if p := t.promotions[key]; p != nil {
-		return p, false
+		if !p.fromPeer() {
+			p.readers++
+		}
+		return p, nil
 	}
-	return t.newPromotion(key), true
+	p := t.newPromotion(key)
+	readCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	p.cancel, p.readers = cancel, 1
+	return p, readCtx
+}
+
+// Unregister the last reader's lookup before canceling it. A later
+// caller may already be reading the same key after a mutation.
+func (t *table[V]) leavePromotion(key string, p *promotion[V]) {
+	if p.fromPeer() {
+		return
+	}
+	t.mu.Lock()
+	p.readers--
+	last := p.readers == 0
+	if last && t.promotions[key] == p {
+		delete(t.promotions, key)
+	}
+	t.mu.Unlock()
+	if last {
+		p.cancel()
+	}
 }
 
 func (t *table[V]) newPromotion(key string) *promotion[V] {
@@ -187,7 +216,7 @@ func (t *table[V]) acquire(now time.Time, fresh *run[V], draw float64) (value V,
 		return value, false, r, false
 	}
 	fresh.asLoadOver(e, found)
-	if p := t.promotions[key]; p != nil && p.peer {
+	if p := t.promotions[key]; p != nil && p.fromPeer() {
 		fresh.pending = &p.read
 	}
 	fresh.reg.waiters = 1

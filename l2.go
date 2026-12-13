@@ -73,19 +73,25 @@ func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *en
 }
 
 func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
-	p, owner := c.table.beginPromotion(key)
-	if owner {
+	p, readCtx := c.table.beginPromotion(ctx, key)
+	if readCtx != nil {
 		// The first caller supplies context values. Its cancellation
 		// only ends its own wait, just like any other reader's.
 		c.hold()
-		go c.fetchForGet(context.WithoutCancel(ctx), key, p)
+		go c.fetchForGet(readCtx, key, p)
 	}
-	e, ok, _ := c.readL2(ctx, key, nil, &p.read)
-	return e, ok
+	select {
+	case <-p.read.done:
+		return p.read.entry, p.read.found
+	case <-ctx.Done():
+		c.table.leavePromotion(key, p)
+		return entry[V]{}, false
+	}
 }
 
 func (c *Cache[V]) fetchForGet(ctx context.Context, key string, p *promotion[V]) {
 	defer c.leaveCall()
+	defer p.cancel()
 	e, ok, err := c.readL2(ctx, key, nil, nil)
 	c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
 	p.read.entry, p.read.found = e, ok

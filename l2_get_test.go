@@ -100,3 +100,61 @@ func TestGetInitiatorCanLeave(t *testing.T) {
 		}
 	})
 }
+
+// Hold responses even after cancellation to expose stale registrations.
+type heldLookup struct {
+	memoryStore
+	started chan context.Context
+	release chan struct{}
+}
+
+func (s *heldLookup) Get(ctx context.Context, key string) (shored.L2Entry, bool, error) {
+	e, ok, err := s.memoryStore.Get(ctx, key)
+	s.started <- ctx
+	<-s.release
+	return e, ok, err
+}
+
+func TestLastGetCancelsLookup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &heldLookup{started: make(chan context.Context, 2), release: make(chan struct{})}
+		ctx := t.Context()
+		if err := store.Set(ctx, "k", shored.L2Entry{Value: []byte("7"), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		c := shored.New[int](shored.WithL2(store))
+		defer c.Close()
+		a, cancelA := context.WithCancel(ctx)
+		b, cancelB := context.WithCancel(ctx)
+		first := asyncGet(a, c, "k")
+		read := <-store.started
+		second := asyncGet(b, c, "k")
+		synctest.Wait()
+		cancelB()
+		<-second
+		if read.Err() != nil {
+			t.Error("one waiter remains but the read was canceled")
+		}
+		cancelA()
+		<-first
+		if read.Err() != context.Canceled {
+			t.Error("last caller left but the read is still active")
+		}
+		if err := store.Delete(ctx, "k"); err != nil {
+			t.Fatal(err)
+		}
+		next := asyncGet(ctx, c, "k")
+		synctest.Wait()
+		if n := store.reads.Load(); n != 2 {
+			t.Errorf("next caller joined an abandoned read, got %d reads", n)
+		}
+		close(store.release)
+		if got := <-next; got != (getResult{}) {
+			t.Errorf("next caller got %+v, want miss", got)
+		}
+		synctest.Wait()
+		if _, ok, err := c.Get(ctx, "k"); err != nil || ok {
+			t.Errorf("abandoned reply refilled key: %t, %v", ok, err)
+		}
+	})
+}

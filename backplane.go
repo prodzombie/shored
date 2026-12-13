@@ -70,7 +70,7 @@ func (c *Cache[V]) listen(bus L2Backplane) {
 func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if p := t.promotions[msg.Key]; msg.Action == L2Set && p != nil && p.peer {
+	if p := t.promotions[msg.Key]; msg.Action == L2Set && p != nil && p.fromPeer() {
 		// The first read may already have captured the previous value.
 		// Keep its waiters and request one further read for the burst.
 		p.retry = true
@@ -89,9 +89,7 @@ func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
 	} else {
 		t.markStale(msg.Key)
 		if _, warm := t.entries[msg.Key]; warm && msg.Action == L2Set {
-			p := t.newPromotion(msg.Key)
-			p.peer = true
-			return p
+			return t.newPromotion(msg.Key)
 		}
 	}
 	return nil

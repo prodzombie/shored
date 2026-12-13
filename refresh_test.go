@@ -85,6 +85,60 @@ func TestProbabilisticRefreshRequiresFiniteCost(t *testing.T) {
 	}
 }
 
+func TestProbabilisticRefreshAcceptance(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Unix(0, 0))
+	draws := []float64{0.5, 0.5, 0.25}
+	c, log, finished := newLoggedCache(shored.WithClock(clock), shored.WithDefaultTTL(10*time.Second),
+		shored.WithDefaultTTLJitter(0.4), shored.WithRand(func() float64 {
+			d := draws[0]
+			draws = draws[1:]
+			return d
+		}))
+	defer c.Close()
+	_, err := c.GetOrLoad(ctx, "k", func(context.Context) (int, error) {
+		clock.Advance(time.Second)
+		return 1, nil
+	}, shored.WithProbabilisticRefresh(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, finished, "initial load")
+	// The draw shortened ten seconds to eight. After seven seconds,
+	// exp(-1) is between the remaining draws. Without jitter exp(-3)
+	// would select neither.
+	clock.Advance(7 * time.Second)
+	if _, ok, err := c.Get(ctx, "k"); err != nil || !ok || len(draws) != 2 {
+		t.Fatalf("Get = (hit %t, %v), draws left %d", ok, err, len(draws))
+	}
+	started, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	refresh := func(ctx context.Context) (int, error) {
+		close(started)
+		<-ctx.Done()
+		close(canceled)
+		<-release
+		return 0, ctx.Err()
+	}
+	for want := range 2 {
+		if got := receive(t, getOrLoadAsync(ctx, c, "k", refresh), "hit"); got.err != nil || got.value != 1 {
+			t.Fatalf("GetOrLoad = %+v, want 1", got)
+		}
+		if got := len(log.only("Refresh")); got != want {
+			t.Fatalf("refreshes = %d, want %d", got, want)
+		}
+	}
+	receive(t, started, "selected refresh")
+	c.Close()
+	receive(t, canceled, "shutdown cancellation")
+	select {
+	case <-c.Done():
+		t.Fatal("shutdown completed before the refresh returned")
+	default:
+	}
+	close(release)
+	receive(t, c.Done(), "shutdown completion")
+}
+
 func TestProbabilisticRefreshNearExpiry(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Unix(0, 0))

@@ -337,3 +337,42 @@ func TestBackplaneCoalescesSetBurst(t *testing.T) {
 		t.Errorf("got %d fetches, want one initial and one follow-up", n)
 	}
 }
+
+func TestBackplaneRefreshLifetime(t *testing.T) {
+	for _, scenario := range []string{"fail at stale deadline", "shutdown"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			clock := fakeclock.New(time.Unix(1, 0))
+			bus := &failedSync{notifiedStore: &notifiedStore{L2Store: &memoryStore{}}, gate: newGate()}
+			missed := make(chan struct{}, 2)
+			c := shored.New[int](shored.WithL2(bus), shored.WithClock(clock), shored.WithSyncEvents(),
+				shored.WithEvents(shored.Events{Miss: func(context.Context, string) { missed <- struct{}{} }}))
+			defer c.Close()
+			stale := shored.WithStaleIfError(time.Minute, time.Minute)
+			if err := c.Set(ctx, "k", 1, stale); err != nil {
+				t.Fatal(err)
+			}
+			clock.Advance(10 * time.Second)
+			bus.notify(t, "k", shored.L2Set)
+			receive(t, bus.started, "read")
+			if scenario == "shutdown" {
+				c.Close()
+				receive(t, c.Done(), "cancellation of blocked refresh and subscription")
+				return
+			}
+			clock.Advance(50 * time.Second)
+			call := getOrLoadAsync(ctx, c, "k", failingLoader, stale)
+			receive(t, missed, "joined stale refresh")
+			close(bus.release)
+			if got := receive(t, call, "fallback"); got.value != 1 || got.err != nil {
+				t.Fatalf("at stale deadline = %+v", got)
+			}
+			clock.Advance(time.Nanosecond)
+			if _, err := c.GetOrLoad(ctx, "k", failingLoader, stale); err != errDatabaseDown {
+				t.Errorf("after stale deadline = %v", err)
+			}
+			c.Close()
+			receive(t, c.Done(), "shutdown")
+		})
+	}
+}

@@ -31,12 +31,10 @@ type L2Backplane interface {
 	Expire(ctx context.Context, key string) error
 }
 
-func (c *Cache[V]) listen(bus L2Backplane) {
-	ctx, cancel := context.WithCancel(context.Background())
+func (c *Cache[V]) listen(ctx context.Context, bus L2Backplane) {
 	// Complete the first subscription before New returns so the next
 	// write can already reach this node.
 	messages, err := bus.Subscribe(ctx)
-	c.stopListening = cancel
 	c.hold()
 	go func() {
 		defer c.leaveCall()

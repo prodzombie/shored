@@ -158,3 +158,32 @@ func TestLastGetCancelsLookup(t *testing.T) {
 		}
 	})
 }
+
+func TestCloseCancelsSharedGet(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &heldLookup{started: make(chan context.Context, 2), release: make(chan struct{})}
+		ctx := t.Context()
+		c := shored.New[int](shored.WithL2(store))
+		first := asyncGet(ctx, c, "key")
+		old := <-store.started
+		if err := c.Delete(ctx, "key"); err != nil {
+			t.Fatal(err)
+		}
+		second := asyncGet(ctx, c, "key")
+		current := <-store.started
+		c.Close()
+		synctest.Wait()
+		if old.Err() != context.Canceled || current.Err() != context.Canceled {
+			t.Errorf("after Close, detached context = %v, current = %v", old.Err(), current.Err())
+		}
+		select {
+		case <-c.Done():
+			t.Error("Done did not wait for outstanding reads")
+		default:
+		}
+		close(store.release)
+		<-first
+		<-second
+		<-c.Done()
+	})
+}

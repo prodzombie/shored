@@ -31,25 +31,27 @@ type Cache[V any] struct {
 	// c.emit. It is not changed after New returns.
 	config
 
-	table         *table[V]
-	mu            sync.Mutex
-	closed        bool
-	active        int
-	done          chan struct{}
-	loaders       map[*run[V]]struct{}
-	stopListening context.CancelFunc
+	table   *table[V]
+	mu      sync.Mutex
+	closed  bool
+	active  int
+	done    chan struct{}
+	loaders map[*run[V]]struct{}
+	l2Done  <-chan struct{}
+	stopL2  context.CancelFunc
 }
 
 // Close begins shutdown, rejects new operations and requests cancellation of
-// active loaders. It does not wait for admitted work, so it is safe to call
-// from a loader or event handler. Calls to Close may be repeated concurrently.
+// active loaders and shared L2 reads. It does not wait for admitted work,
+// so it is safe to call from a loader or event handler. Calls to Close
+// may be repeated concurrently.
 func (c *Cache[V]) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.closed {
 		c.closed = true
-		if c.stopListening != nil {
-			c.stopListening()
+		if c.stopL2 != nil {
+			c.stopL2()
 		}
 		for r := range c.loaders {
 			r.cancel()
@@ -120,13 +122,15 @@ func New[V any](opts ...Option) *Cache[V] {
 	if cfg.capacity > 0 {
 		c.table.policy = newPolicy(cfg.capacity)
 	}
-	if cfg.l2 != nil {
-		c.table.writes = make(map[string]chan struct{})
-	}
 	c.emit.hold = c.hold
 	c.emit.release = c.leaveCall
-	if bus, ok := c.l2.(L2Backplane); ok {
-		c.listen(bus)
+	if cfg.l2 != nil {
+		c.table.writes = make(map[string]chan struct{})
+		ctx, cancel := context.WithCancel(context.Background())
+		c.l2Done, c.stopL2 = ctx.Done(), cancel
+		if bus, ok := c.l2.(L2Backplane); ok {
+			c.listen(ctx, bus)
+		}
 	}
 	return c
 }

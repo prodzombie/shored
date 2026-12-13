@@ -84,9 +84,10 @@ func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
 	case <-p.read.done:
 		return p.read.entry, p.read.found
 	case <-ctx.Done():
-		c.table.leavePromotion(key, p)
-		return entry[V]{}, false
+	case <-c.l2Done:
 	}
+	c.table.leavePromotion(key, p)
+	return entry[V]{}, false
 }
 
 func (c *Cache[V]) fetchForGet(ctx context.Context, key string, p *promotion[V]) {

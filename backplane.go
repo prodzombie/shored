@@ -6,6 +6,7 @@ import "context"
 type L2Action string
 
 const (
+	L2Set    L2Action = "set"
 	L2Delete L2Action = "delete"
 	L2Expire L2Action = "expire"
 )
@@ -36,19 +37,48 @@ func (c *Cache[V]) listen(bus L2Backplane) {
 	go func() {
 		defer c.leaveCall()
 		for msg := range messages {
-			c.table.invalidate(msg)
+			if p := c.table.invalidate(msg); p != nil {
+				c.hold()
+				go c.synchronize(ctx, msg.Key, p)
+			}
 		}
 	}()
 }
 
 // Incoming invalidations never enter the outbound write queue.
-func (t *table[V]) invalidate(msg L2Notification) {
+func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch msg.Action {
 	case L2Delete:
 		t.discard(msg.Key)
-	case L2Expire:
+	case L2Expire, L2Set:
 		t.markStale(msg.Key)
+		if _, warm := t.entries[msg.Key]; warm && msg.Action == L2Set {
+			p := t.newPromotion(msg.Key)
+			p.pending = &syncRead[V]{done: make(chan struct{})}
+			return p
+		}
 	}
+	return nil
+}
+
+// Readers arriving after a notification can join its fetch. The table
+// publishes the replacement before done closes. The original stale
+// entry remains eligible for fallback when the read fails.
+type syncRead[V any] struct {
+	done    chan struct{}
+	entry   entry[V]
+	found   bool
+	version string
+}
+
+func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V]) {
+	defer c.leaveCall()
+	s := p.pending
+	var err error
+	s.entry, s.found, err = c.readL2(ctx, key, &s.version, nil)
+	c.table.finishPromotion(c.clock.Now(), key, p, s.entry, s.found)
+	close(s.done)
+	c.emit.l2Error(ctx, key, "get", err)
 }

@@ -13,7 +13,7 @@ type table[V any] struct {
 	entries    map[string]entry[V]
 	runs       map[string]*run[V]
 	policy     *policy
-	promotions map[string]*promotion
+	promotions map[string]*promotion[V]
 	writes     map[string]chan struct{}
 }
 
@@ -55,24 +55,33 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 
 // A Get has no run to supersede. Concurrent remote reads share a token
 // until a mutation removes it. No history is kept for idle keys.
-type promotion struct{ readers int }
+type promotion[V any] struct {
+	readers int
+	pending *syncRead[V]
+}
 
-func (t *table[V]) beginPromotion(key string) *promotion {
+func (t *table[V]) beginPromotion(key string) *promotion[V] {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if p := t.promotions[key]; p != nil {
+		if p.pending == nil {
+			p.readers++
+		}
+		return p
+	}
+	return t.newPromotion(key)
+}
+
+func (t *table[V]) newPromotion(key string) *promotion[V] {
 	if t.promotions == nil {
-		t.promotions = make(map[string]*promotion)
+		t.promotions = make(map[string]*promotion[V])
 	}
-	p := t.promotions[key]
-	if p == nil {
-		p = &promotion{}
-		t.promotions[key] = p
-	}
-	p.readers++
+	p := &promotion[V]{readers: 1}
+	t.promotions[key] = p
 	return p
 }
 
-func (t *table[V]) finishPromotion(now time.Time, key string, p *promotion, e entry[V], found bool) {
+func (t *table[V]) finishPromotion(now time.Time, key string, p *promotion[V], e entry[V], found bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.promotions[key] != p {
@@ -176,6 +185,9 @@ func (t *table[V]) acquire(now time.Time, fresh *run[V], draw float64) (value V,
 		return value, false, r, false
 	}
 	fresh.asLoadOver(e, found)
+	if p := t.promotions[key]; p != nil {
+		fresh.pending = p.pending
+	}
 	fresh.reg.waiters = 1
 	t.runs[key] = fresh
 	return value, false, fresh, true

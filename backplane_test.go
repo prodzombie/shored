@@ -77,3 +77,47 @@ func TestBackplaneInvalidation(t *testing.T) {
 		}
 	}
 }
+
+func TestBackplaneSelectiveRefresh(t *testing.T) {
+	ctx := t.Context()
+	store := &blockedRead{memoryStore: &memoryStore{}, gate: newGate()}
+	bus := &notifiedStore{L2Store: store}
+	missed := make(chan struct{}, 2)
+	c := shored.New[int](shored.WithL2(bus), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		Miss: func(context.Context, string) { missed <- struct{}{} },
+	}))
+	defer c.Close()
+	if err := c.Set(ctx, "warm", 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"cold", "warm"} {
+		if err := store.memoryStore.Set(ctx, key, shored.L2Entry{Value: []byte("2"), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		bus.notify(t, key, shored.L2Set)
+	}
+	receive(t, store.started, "background read")
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, ok, err := c.Get(canceled, "warm"); ok || err != nil {
+		t.Fatalf("old value remained fresh: %t, %v", ok, err)
+	}
+	receive(t, missed, "Get miss")
+	call := getOrLoadAsync(ctx, c, "warm", failingLoader)
+	receive(t, missed, "GetOrLoad waiting for synchronization")
+	close(store.release)
+	if got := receive(t, call, "synchronized value"); got.err != nil || got.value != 2 {
+		t.Fatalf("GetOrLoad = %+v", got)
+	}
+	if got, ok, err := c.Get(ctx, "warm"); err != nil || !ok || got != 2 {
+		t.Fatalf("local Get = %d, %t, %v", got, ok, err)
+	}
+	c.Close()
+	receive(t, c.Done(), "refresh shutdown")
+	if n := store.reads.Load(); n != 1 {
+		t.Errorf("%d remote reads, want one for warm only", n)
+	}
+	if n := store.writes.Load(); n != 1 {
+		t.Errorf("%d remote writes, want original Set only", n)
+	}
+}

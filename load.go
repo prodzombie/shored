@@ -83,7 +83,7 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 	// though it already has a fresh value and ignores a shared hit.
 	_, versioned := c.l2.(VersionedL2Store)
 	if c.l2 != nil && (!r.eager || versioned) {
-		e, ok, err := c.readL2(ctx, r.key, &result.version)
+		e, ok, err := c.readL2(ctx, r.key, &result.version, r.pending)
 		result.readErr = err
 		if ctx.Err() != nil {
 			result.err = ctx.Err()

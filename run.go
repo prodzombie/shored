@@ -52,6 +52,10 @@ type run[V any] struct {
 	// eager is set, before r is registered, when a hit started r to refresh
 	// stale, a value that was still fresh.
 	eager bool
+
+	// pending is the peer refresh already reading this key when the
+	// first caller arrived. Only its absence requires a new lookup.
+	pending *syncRead[V]
 }
 
 // newRun returns a run for key that is ready to be registered, and the

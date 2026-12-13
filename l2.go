@@ -69,7 +69,18 @@ func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *en
 	return true, c.l2.Set(ctx, key, remote)
 }
 
-func (c *Cache[V]) readL2(ctx context.Context, key string, version *string) (entry[V], bool, error) {
+func (c *Cache[V]) readL2(ctx context.Context, key string, version *string, pending *syncRead[V]) (entry[V], bool, error) {
+	if pending != nil {
+		select {
+		case <-pending.done:
+			if version != nil {
+				*version = pending.version
+			}
+			return pending.entry, pending.found, nil
+		case <-ctx.Done():
+			return entry[V]{}, false, nil
+		}
+	}
 	// A local write can already be visible while the store still
 	// contains the previous value. Treat it as unavailable until caught up.
 	if c.table.writing(key) {

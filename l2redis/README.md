@@ -1,0 +1,103 @@
+# Sharing entries with Redis
+
+Use [go-redis](https://redis.io/docs/latest/develop/clients/go/) with
+Redis 6.2 or newer for [absolute expiry with PXAT](https://redis.io/docs/latest/commands/set/).
+Allow reads, writes, scripts and Pub/Sub for the chosen namespace. Keep the
+clocks on the nodes and Redis aligned. A reader checks the writer's
+nanosecond deadline even when Redis has yet to reclaim the key.
+
+```go
+package main
+
+import (
+    "context"
+    "log"
+    "time"
+
+    "github.com/prodzombie/shored"
+    "github.com/prodzombie/shored/l2redis"
+    "github.com/redis/go-redis/v9"
+)
+
+func main() {
+    client := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
+    defer client.Close()
+    c := shored.New[string](
+        shored.WithL2(l2redis.New(client, "catalog-v1")),
+        shored.WithEvents(shored.Events{
+            L2Error: func(_ context.Context, key string, err error) {
+                log.Printf("shared cache %q: %v", key, err)
+            },
+        }),
+    )
+    defer func() {
+        c.Close()
+        <-c.Done()
+    }()
+
+    ctx := context.Background()
+    if err := c.Set(ctx, "item:42", "pear", shored.WithTTL(time.Minute)); err != nil {
+        log.Print(err)
+    }
+}
+```
+
+Create one `Store` per cache. Each store has an identity so it can ignore
+its own messages. The go-redis client can be shared. The caller closes it
+after all caches finish. Choose a namespace per application, environment
+and JSON schema. Pub/Sub channels span Redis database numbers. Only write
+Shored records through the adapter.
+
+## What other nodes observe
+
+The first subscription attempt happens during cache construction. A fresh
+L1 read needs no network round trip. On a miss, `Get` and `GetOrLoad` try L2
+and promote a fresh entry with its original deadlines. Concurrent
+`GetOrLoad` misses share that read and any source load within the node.
+
+The adapter [runs a script](https://redis.io/docs/latest/develop/programmability/eval-intro/)
+to change the key and publish its action and identity together. No value
+travels on the channel. The receiving cache applies each message locally.
+
+| Message | Effect on a peer |
+| --- | --- |
+| Set or successful conditional write | Supersede any old load. If the key is resident, mark it stale immediately and fetch the replacement in the background. Readers can join the fetch. Updates during a fetch request one more read. |
+| Expire | Mark a resident value stale. Its original maximum age still limits fallback. |
+| Delete | Drop the resident value and fallback. |
+
+[Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/) provides
+at-most-once delivery. A disconnected node can serve an old copy until
+its local deadline. Stale-if-error can extend service up to the original
+maximum age. Reconnection does not replay missed messages. Choose TTLs
+that fit that window. This design does not provide strict consistency.
+
+## Concurrent writers and outages
+
+A load reads the shared version before calling the source, including for
+early refresh. Concurrent misses use the same random reservation, which
+expires after five minutes. A successful conditional write replaces the
+version. A competing write, deletion, expiry or eviction invalidates the
+old version. If the check fails, the original waiters still receive the
+source result and neither level installs it. Different nodes may run
+their loaders concurrently. Explicit `Set` replaces the shared record
+unconditionally.
+
+Local capacity controls L1 admission. A versioned write can succeed in
+Redis even when TinyLFU rejects local residency. Local eviction does not
+invalidate the shared entry.
+
+Configure go-redis timeouts for the application. L2 operations can wait
+for network I/O. Failed reads act as misses, and a loader without a
+trustworthy starting version can only store locally. Failed writes leave
+the local result usable. A failed notification refresh leaves demand free
+to call the source with the usual fallback rules. `Events.L2Error` reports
+these errors, with an empty key for subscription failures. The cache
+retries a failed subscription or closed stream after one second. go-redis
+also handles reconnects within a live subscription.
+
+## Running the integration tests
+
+Run `REDIS_SERVER=/path/to/redis-server go test -race -count=1 ./...`
+from the module root. The tests launch isolated processes on temporary
+Unix sockets with TCP and persistence disabled. They also discover
+`redis-server` on PATH and skip Redis cases if neither is available.

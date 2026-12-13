@@ -58,6 +58,7 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 type promotion[V any] struct {
 	readers int
 	pending *syncRead[V]
+	retry   bool
 }
 
 func (t *table[V]) beginPromotion(key string) *promotion[V] {
@@ -81,11 +82,17 @@ func (t *table[V]) newPromotion(key string) *promotion[V] {
 	return p
 }
 
-func (t *table[V]) finishPromotion(now time.Time, key string, p *promotion[V], e entry[V], found bool) {
+// finishPromotion reports whether a newer notification requires another
+// read. A local mutation retires p altogether.
+func (t *table[V]) finishPromotion(now time.Time, key string, p *promotion[V], e entry[V], found bool) (retry bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.promotions[key] != p {
-		return
+		return false
+	}
+	if p.retry {
+		p.retry = false
+		return true
 	}
 	p.readers--
 	if p.readers == 0 {
@@ -96,6 +103,7 @@ func (t *table[V]) finishPromotion(now time.Time, key string, p *promotion[V], e
 			t.store(now, key, e, false)
 		}
 	}
+	return false
 }
 
 // set stores e for key, superseding any run in progress for key.

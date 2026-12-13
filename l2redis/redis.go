@@ -18,11 +18,13 @@ import (
 type Store struct {
 	client redis.UniversalClient
 	prefix string
+	origin string
 }
 
-// New uses an existing go-redis client. The caller owns the client.
+// New creates one node's store. Use a separate Store for each cache,
+// even when sharing the same caller-owned go-redis client.
 func New(client redis.UniversalClient, namespace string) *Store {
-	return &Store{client: client, prefix: "shored:" + strconv.Itoa(len(namespace)) + ":" + namespace + ":"}
+	return &Store{client: client, origin: rand.Text(), prefix: "shored:" + strconv.Itoa(len(namespace)) + ":" + namespace + ":"}
 }
 
 // Get reads an entry without extending its lifetime.
@@ -73,6 +75,7 @@ if ARGV[1] ~= '' then
     if not old or string.sub(old, 1, #ARGV[1]+1) ~= ARGV[1] .. '\n' then return 0 end
 end
 redis.call('SET', KEYS[1], ARGV[2], 'PXAT', ARGV[3])
+redis.call('PUBLISH', ARGV[4], ARGV[5])
 return 1`)
 
 // Set stores the absolute deadline with the value. Redis drops the key
@@ -96,10 +99,20 @@ func (s *Store) store(ctx context.Context, key string, e shored.L2Entry, version
 	if err != nil {
 		return false, err
 	}
-	return write.Run(ctx, s.client, []string{s.prefix + key}, version, rand.Text()+"\n"+string(data), e.ExpiresAt.UnixMilli()+1).Bool()
+	return write.Run(ctx, s.client, []string{s.prefix + key}, version, rand.Text()+"\n"+string(data),
+		e.ExpiresAt.UnixMilli()+1, s.prefix, s.message(shored.L2Set, key)).Bool()
 }
+
+var invalidate = redis.NewScript(`
+redis.call('DEL',KEYS[1])
+return redis.call('PUBLISH',ARGV[1],ARGV[2])`)
 
 // Delete removes the shared entry.
 func (s *Store) Delete(ctx context.Context, key string) error {
-	return s.client.Del(ctx, s.prefix+key).Err()
+	return invalidate.Run(ctx, s.client, []string{s.prefix + key}, s.prefix, s.message(shored.L2Delete, key)).Err()
+}
+
+// Expire removes the shared entry but preserves peers' stale fallbacks.
+func (s *Store) Expire(ctx context.Context, key string) error {
+	return invalidate.Run(ctx, s.client, []string{s.prefix + key}, s.prefix, s.message(shored.L2Expire, key)).Err()
 }

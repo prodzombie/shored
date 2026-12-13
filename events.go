@@ -10,9 +10,9 @@ import (
 // the values of the context of the call that caused the event, but not its
 // cancellation, and the key the event is about.
 type Events struct {
-	// L2Error reports a failed L2 get, set or delete, including JSON
-	// encoding and decoding. The error wraps its cause. Local operations
-	// continue as if the second level were unavailable.
+	// L2Error reports failed shared operations, including JSON encoding
+	// and decoding. Subscription failures use an empty key. The error
+	// wraps its cause. Local operations continue.
 	L2Error func(ctx context.Context, key string, err error)
 
 	// Hit is called when Get or GetOrLoad finds a value.

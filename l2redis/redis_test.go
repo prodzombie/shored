@@ -2,6 +2,7 @@ package l2redis_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -150,4 +151,181 @@ func TestRedisLoadVersion(t *testing.T) {
 	}
 	write(current, false)
 	write(read(b, ""), true)
+}
+
+func TestRedisNotifications(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	client := server(t)
+	a, b := l2redis.New(client(), "ns"), l2redis.New(client(), "ns")
+	messages, err := b.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "k\n/\xff\x00"
+	e := shored.L2Entry{Value: []byte("11"), ExpiresAt: time.Now().Add(time.Minute)}
+	if err := b.Set(ctx, "self", e); err != nil {
+		t.Fatal(err)
+	}
+	if err := l2redis.New(client(), "elsewhere").Set(ctx, "other", e); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Set(ctx, key, e); err != nil {
+		t.Fatal(err)
+	}
+	_, version, ok, err := a.GetForLoad(ctx, key)
+	if !ok || err != nil {
+		t.Fatalf("GetForLoad = %t, %v", ok, err)
+	}
+	for _, want := range []bool{true, false} {
+		if ok, err := a.SetIfVersion(ctx, key, e, version); err != nil || ok != want {
+			t.Fatalf("SetIfVersion = %t, %v; want %t", ok, err, want)
+		}
+	}
+	if err := a.Expire(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := b.Get(ctx, key); err != nil || ok {
+		t.Fatalf("after Expire = %t, %v", ok, err)
+	}
+	if err := a.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []shored.L2Action{shored.L2Set, shored.L2Set, shored.L2Expire, shored.L2Delete} {
+		select {
+		case n := <-messages:
+			if n.Action != action || n.Key != key {
+				t.Fatalf("notification %+v, want %s for %q", n, action, key)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("no %s notification", action)
+		}
+	}
+	cancel()
+	select {
+	case n, ok := <-messages:
+		if ok {
+			t.Fatalf("extra notification %+v", n)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("subscription still open")
+	}
+}
+
+type observedStore struct {
+	*l2redis.Store
+	fetched chan string
+}
+
+func (s *observedStore) GetForLoad(ctx context.Context, key string) (shored.L2Entry, string, bool, error) {
+	e, version, ok, err := s.Store.GetForLoad(ctx, key)
+	select {
+	case s.fetched <- key:
+	case <-ctx.Done():
+	}
+	return e, version, ok, err
+}
+
+func TestRedisCaches(t *testing.T) {
+	ctx := t.Context()
+	clients := server(t)
+	a := cache[int](t, l2redis.New(clients(), "peers"))
+	fallback := shored.WithStaleIfError(time.Minute, 15*time.Second)
+	if err := a.Set(ctx, "warm", 1, fallback); err != nil {
+		t.Fatal(err)
+	}
+	store := &observedStore{l2redis.New(clients(), "peers"), make(chan string, 8)}
+	b := cache[int](t, store)
+	check := func(want int) {
+		t.Helper()
+		if got, ok, err := b.Get(ctx, "warm"); err != nil || !ok || got != want {
+			t.Fatalf("Get = %d, %t, %v; want %d", got, ok, err, want)
+		}
+	}
+	check(1)
+	if err := a.Set(ctx, "cold", 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Set(ctx, "warm", 2, fallback); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case key := <-store.fetched:
+		if key != "warm" {
+			t.Fatalf("unexpected fetch for %q", key)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no refresh before demand")
+	}
+	check(2)
+	offline := errors.New("source offline")
+	loader := func(context.Context) (int, error) { return 0, offline }
+	waitMiss := func() {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			_, ok, err := b.Get(ctx, "warm")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !ok {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("peer invalidation did not arrive")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if err := a.Expire(ctx, "warm"); err != nil {
+		t.Fatal(err)
+	}
+	waitMiss()
+	if got, err := b.GetOrLoad(ctx, "warm", loader, fallback); err != nil || got != 2 {
+		t.Fatalf("after Expire = %d, %v", got, err)
+	}
+	check(2)
+	if err := a.Delete(ctx, "warm"); err != nil {
+		t.Fatal(err)
+	}
+	waitMiss()
+	if _, err := b.GetOrLoad(ctx, "warm", loader, fallback); err != offline {
+		t.Fatalf("after Delete = %v, want %v", err, offline)
+	}
+}
+
+func TestRedisMissedNotification(t *testing.T) {
+	ctx := t.Context()
+	clients := server(t)
+	// Expose the conditional store only. This node cannot receive messages.
+	silent := struct{ shored.VersionedL2Store }{l2redis.New(clients(), "offline")}
+	a := cache[int](t, silent)
+	b := cache[int](t, l2redis.New(clients(), "offline"))
+	for _, operation := range []string{"set", "delete", "load"} {
+		t.Run(operation, func(t *testing.T) {
+			// Mutate after a has read its version, before its loader returns.
+			got, err := a.GetOrLoad(ctx, operation, func(context.Context) (int, error) {
+				var err error
+				switch operation {
+				case "set":
+					err = b.Set(ctx, operation, 7)
+				case "delete":
+					err = b.Delete(ctx, operation)
+				case "load":
+					_, err = b.GetOrLoad(ctx, operation, func(context.Context) (int, error) { return 7, nil })
+				}
+				return 42, err
+			})
+			if err != nil || got != 42 {
+				t.Fatalf("loader = %d, %v", got, err)
+			}
+			cold := cache[int](t, l2redis.New(clients(), "offline"))
+			for _, node := range []*shored.Cache[int]{a, cold} {
+				v, ok, err := node.Get(ctx, operation)
+				if err != nil || ok != (operation != "delete") || ok && v != 7 {
+					t.Errorf("after %s = %d, %t, %v", operation, v, ok, err)
+				}
+			}
+		})
+	}
 }

@@ -1,6 +1,10 @@
 package shored
 
-import "context"
+import (
+	"context"
+	"io"
+	"time"
+)
 
 // L2Action is the mutation a peer committed to the shared store.
 type L2Action string
@@ -29,20 +33,34 @@ type L2Backplane interface {
 
 func (c *Cache[V]) listen(bus L2Backplane) {
 	ctx, cancel := context.WithCancel(context.Background())
+	// Complete the first subscription before New returns so the next
+	// write can already reach this node.
 	messages, err := bus.Subscribe(ctx)
-	if err != nil {
-		cancel()
-		c.emit.l2Error(ctx, "", "subscribe", err)
-		return
-	}
 	c.stopListening = cancel
 	c.hold()
 	go func() {
 		defer c.leaveCall()
-		for msg := range messages {
-			if p := c.table.invalidate(msg); p != nil {
-				c.hold()
-				go c.synchronize(ctx, msg.Key, p)
+		for {
+			if err == nil {
+				for msg := range messages {
+					if p := c.table.invalidate(msg); p != nil {
+						c.hold()
+						go c.synchronize(ctx, msg.Key, p)
+					}
+				}
+				err = io.ErrUnexpectedEOF
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			c.emit.l2Error(ctx, "", "subscribe", err)
+			retry := c.clock.NewTimer(time.Second)
+			select {
+			case <-ctx.Done():
+				retry.Stop()
+				return
+			case <-retry.C():
+				messages, err = bus.Subscribe(ctx)
 			}
 		}
 	}()
@@ -52,6 +70,12 @@ func (c *Cache[V]) listen(bus L2Backplane) {
 func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if p := t.promotions[msg.Key]; msg.Action == L2Set && p != nil && p.pending != nil {
+		// The first read may already have captured the previous value.
+		// Keep its waiters and request one further read for the burst.
+		p.retry = true
+		return nil
+	}
 	switch msg.Action {
 	case L2Delete, L2Expire, L2Set:
 		if r := t.runs[msg.Key]; r != nil {
@@ -86,9 +110,21 @@ type syncRead[V any] struct {
 func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V]) {
 	defer c.leaveCall()
 	s := p.pending
-	var err error
-	s.entry, s.found, err = c.readL2(ctx, key, &s.version, nil)
-	c.table.finishPromotion(c.clock.Now(), key, p, s.entry, s.found)
+	var failure error
+	for {
+		var version string
+		e, ok, err := c.readL2(ctx, key, &version, nil)
+		if err != nil {
+			// Never authorize a write with a partial response. Report
+			// failure after releasing waiters, so hooks can read the key.
+			failure = err
+			version = ""
+		}
+		if !c.table.finishPromotion(c.clock.Now(), key, p, e, ok) {
+			s.entry, s.found, s.version = e, ok, version
+			break
+		}
+	}
 	close(s.done)
-	c.emit.l2Error(ctx, key, "get", err)
+	c.emit.l2Error(ctx, key, "get", failure)
 }

@@ -2,11 +2,13 @@ package shored_test
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/prodzombie/shored"
+	"github.com/prodzombie/shored/fakeclock"
 )
 
 type notifiedStore struct {
@@ -181,5 +183,196 @@ func TestBackplaneForwardsExpiration(t *testing.T) {
 	}
 	if bus.expires.Load() != 1 || bus.deletes.Load() != 1 {
 		t.Fatalf("Expire = %d, Delete = %d, want one each", bus.expires.Load(), bus.deletes.Load())
+	}
+}
+
+type failedSync struct {
+	*notifiedStore
+	*gate
+	attempts atomic.Int32
+}
+
+func (s *failedSync) GetForLoad(ctx context.Context, key string) (shored.L2Entry, string, bool, error) {
+	s.once.Do(func() { close(s.started) })
+	select {
+	case <-s.release:
+		return shored.L2Entry{}, "partial", false, errDatabaseDown
+	case <-ctx.Done():
+		return shored.L2Entry{}, "", false, ctx.Err()
+	}
+}
+func (s *failedSync) SetIfVersion(context.Context, string, shored.L2Entry, string) (bool, error) {
+	s.attempts.Add(1)
+	return false, nil
+}
+
+func TestBackplaneFailedVersionRead(t *testing.T) {
+	ctx := t.Context()
+	raw := &memoryStore{}
+	bus := &failedSync{notifiedStore: &notifiedStore{L2Store: raw}, gate: newGate()}
+	missed := make(chan struct{}, 2)
+	reports := make(chan error, 3)
+	c := shored.New[int](shored.WithL2(bus), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		Miss:    func(context.Context, string) { missed <- struct{}{} },
+		L2Error: func(_ context.Context, _ string, err error) { reports <- err },
+	}))
+	defer c.Close()
+	if err := c.Set(ctx, "k", 1); err != nil {
+		t.Fatal(err)
+	}
+	bus.notify(t, "k", shored.L2Set)
+	receive(t, bus.started, "synchronization")
+	call := getOrLoadAsync(ctx, c, "k", func(context.Context) (int, error) { return 2, nil })
+	receive(t, missed, "waiting caller")
+	close(bus.release)
+	if got := receive(t, call, "local loader"); got.err != nil || got.value != 2 {
+		t.Errorf("caller got %+v", got)
+	}
+	if got, ok, err := c.Get(ctx, "k"); err != nil || !ok || got != 2 {
+		t.Errorf("local Get = %d, %t, %v", got, ok, err)
+	}
+	c.Close()
+	receive(t, c.Done(), "shutdown")
+	if n := bus.attempts.Load(); n != 0 {
+		t.Errorf("%d writes with a failed version read", n)
+	}
+	if e, ok, err := raw.Get(ctx, "k"); err != nil || !ok || string(e.Value) != "1" {
+		t.Errorf("L2 changed to %s (%t, %v)", e.Value, ok, err)
+	}
+	if len(reports) != 1 || !errors.Is(<-reports, errDatabaseDown) {
+		t.Fatal("expected one report of the read failure")
+	}
+}
+
+type reconnectStore struct {
+	*notifiedStore
+	attempts  int
+	connected chan struct{}
+}
+
+func (s *reconnectStore) Subscribe(context.Context) (<-chan shored.L2Notification, error) {
+	s.attempts++
+	if s.attempts == 1 {
+		return nil, errDatabaseDown
+	}
+	s.messages = make(chan shored.L2Notification)
+	s.connected <- struct{}{}
+	return s.messages, nil
+}
+
+func TestBackplaneReconnect(t *testing.T) {
+	clock := fakeclock.New(time.Unix(1, 0))
+	store := &memoryStore{}
+	bus := &reconnectStore{notifiedStore: &notifiedStore{L2Store: store}, connected: make(chan struct{}, 1)}
+	reports := make(chan error, 4)
+	c := shored.New[int](shored.WithL2(bus), shored.WithClock(clock), shored.WithSyncEvents(),
+		shored.WithEvents(shored.Events{L2Error: func(_ context.Context, _ string, err error) { reports <- err }}))
+	defer c.Close()
+	if err := receive(t, reports, "startup error"); !errors.Is(err, errDatabaseDown) {
+		t.Fatal(err)
+	}
+	for range 2 {
+		waitForTimers(t, clock, 1)
+		if err := c.Set(t.Context(), "k", 1); err != nil {
+			t.Fatal(err)
+		}
+		if v, ok, err := c.Get(t.Context(), "k"); err != nil || !ok || v != 1 {
+			t.Fatal("local cache unavailable")
+		}
+		clock.Advance(time.Second)
+		receive(t, bus.connected, "reconnect")
+		if err := store.Delete(t.Context(), "k"); err != nil {
+			t.Fatal(err)
+		}
+		bus.notify(t, "k", shored.L2Delete)
+		if _, ok, err := c.Get(t.Context(), "k"); err != nil || ok {
+			t.Fatal("missed invalidation after reconnect")
+		}
+		close(bus.messages)
+		receive(t, reports, "dropped subscription")
+	}
+	waitForTimers(t, clock, 1)
+	c.Close()
+	receive(t, c.Done(), "interrupted reconnect")
+	if clock.Pending() != 0 || bus.attempts != 3 {
+		t.Errorf("timers = %d, attempts = %d", clock.Pending(), bus.attempts)
+	}
+}
+
+func TestBackplaneCoalescesSetBurst(t *testing.T) {
+	ctx := t.Context()
+	store := &blockedRead{memoryStore: &memoryStore{}, gate: newGate()}
+	bus := &notifiedStore{L2Store: store}
+	missed := make(chan struct{}, 1)
+	c := shored.New[int](shored.WithL2(bus), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		Miss: func(context.Context, string) { missed <- struct{}{} },
+	}))
+	defer c.Close()
+	if err := c.Set(ctx, "k", 1); err != nil {
+		t.Fatal(err)
+	}
+	update := func(v string) {
+		if err := store.memoryStore.Set(ctx, "k", shored.L2Entry{Value: []byte(v), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		bus.notify(t, "k", shored.L2Set)
+	}
+	update("2")
+	receive(t, store.started, "initial read")
+	call := getOrLoadAsync(ctx, c, "k", failingLoader)
+	receive(t, missed, "joined read")
+	for _, v := range []string{"3", "4", "5", "6"} {
+		update(v)
+	}
+	close(store.release)
+	if got := receive(t, call, "latest value"); got.err != nil || got.value != 6 {
+		t.Errorf("caller got %+v, want 6", got)
+	}
+	if got, ok, err := c.Get(ctx, "k"); err != nil || !ok || got != 6 {
+		t.Errorf("Get = %d, %t, %v", got, ok, err)
+	}
+	c.Close()
+	receive(t, c.Done(), "drain")
+	if n := store.reads.Load(); n != 2 {
+		t.Errorf("got %d fetches, want one initial and one follow-up", n)
+	}
+}
+
+func TestBackplaneRefreshLifetime(t *testing.T) {
+	for _, scenario := range []string{"fail at stale deadline", "shutdown"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			clock := fakeclock.New(time.Unix(1, 0))
+			bus := &failedSync{notifiedStore: &notifiedStore{L2Store: &memoryStore{}}, gate: newGate()}
+			missed := make(chan struct{}, 2)
+			c := shored.New[int](shored.WithL2(bus), shored.WithClock(clock), shored.WithSyncEvents(),
+				shored.WithEvents(shored.Events{Miss: func(context.Context, string) { missed <- struct{}{} }}))
+			defer c.Close()
+			stale := shored.WithStaleIfError(time.Minute, time.Minute)
+			if err := c.Set(ctx, "k", 1, stale); err != nil {
+				t.Fatal(err)
+			}
+			clock.Advance(10 * time.Second)
+			bus.notify(t, "k", shored.L2Set)
+			receive(t, bus.started, "read")
+			if scenario == "shutdown" {
+				c.Close()
+				receive(t, c.Done(), "cancellation of blocked refresh and subscription")
+				return
+			}
+			clock.Advance(50 * time.Second)
+			call := getOrLoadAsync(ctx, c, "k", failingLoader, stale)
+			receive(t, missed, "joined stale refresh")
+			close(bus.release)
+			if got := receive(t, call, "fallback"); got.value != 1 || got.err != nil {
+				t.Fatalf("at stale deadline = %+v", got)
+			}
+			clock.Advance(time.Nanosecond)
+			if _, err := c.GetOrLoad(ctx, "k", failingLoader, stale); err != errDatabaseDown {
+				t.Errorf("after stale deadline = %v", err)
+			}
+			c.Close()
+			receive(t, c.Done(), "shutdown")
+		})
 	}
 }

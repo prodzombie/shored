@@ -73,7 +73,10 @@ func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *en
 }
 
 func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
-	p, readCtx := c.table.beginPromotion(ctx, key)
+	local, p, readCtx := c.table.beginPromotion(ctx, c.clock.Now(), key)
+	if p == nil {
+		return local, true
+	}
 	if readCtx != nil {
 		// The first caller supplies context values. Its cancellation
 		// only ends its own wait, just like any other reader's.

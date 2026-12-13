@@ -65,20 +65,25 @@ type promotion[V any] struct {
 
 func (p *promotion[V]) fromPeer() bool { return p.cancel == nil }
 
-// Only the first reader receives the context that starts the lookup.
-func (t *table[V]) beginPromotion(ctx context.Context, key string) (*promotion[V], context.Context) {
+// A promotion may have finished since get. Recheck under the same lock
+// as joining, without recording a second access. Only the first reader
+// receives a context for starting the lookup.
+func (t *table[V]) beginPromotion(ctx context.Context, now time.Time, key string) (local entry[V], pending *promotion[V], start context.Context) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if e, ok := t.lookup(key); ok && e.isFresh(now) {
+		return e, nil, nil
+	}
 	if p := t.promotions[key]; p != nil {
 		if !p.fromPeer() {
 			p.readers++
 		}
-		return p, nil
+		return local, p, nil
 	}
 	p := t.newPromotion(key)
 	readCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	p.cancel, p.readers = cancel, 1
-	return p, readCtx
+	return local, p, readCtx
 }
 
 // Unregister the last reader's lookup before canceling it. A later

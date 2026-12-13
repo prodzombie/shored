@@ -475,3 +475,47 @@ func TestL2ExpiresDuringPromotion(t *testing.T) {
 		t.Errorf("local Get = %d, %t, %v; remote reads = %d", got, ok, err, store.reads.Load())
 	}
 }
+
+// Pause one caller between its initial lookup and its decision to use L2.
+type pausedClock struct {
+	*fakeclock.Clock
+	pause atomic.Bool
+	*gate
+}
+
+func (c *pausedClock) Now() time.Time {
+	if c.pause.Swap(false) {
+		close(c.started)
+		<-c.release
+	}
+	return c.Clock.Now()
+}
+
+func TestGetUsesInterveningPromotion(t *testing.T) {
+	ctx := t.Context()
+	clock := &pausedClock{Clock: fakeclock.New(time.Unix(1, 0)), gate: newGate()}
+	store := &memoryStore{}
+	c := shored.New[int](shored.WithL2(store), shored.WithClock(clock), shored.WithCapacity(1))
+	defer c.Close()
+	if err := c.Set(ctx, "k", 1, shored.WithTTL(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(ctx, "k", shored.L2Entry{Value: []byte("2"), ExpiresAt: clock.Now().Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		if v, ok, err := c.Get(ctx, "k"); err != nil || !ok || v != 2 {
+			t.Errorf("Get = %d, %t, %v", v, ok, err)
+		}
+	}
+	clock.pause.Store(true)
+	done := make(chan struct{})
+	go func() { defer close(done); check() }()
+	receive(t, clock.started, "old deadline check")
+	check()
+	close(clock.release)
+	receive(t, done, "second result")
+	if n := store.reads.Load(); n != 1 {
+		t.Errorf("issued %d reads for one promotion", n)
+	}
+}

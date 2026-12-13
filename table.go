@@ -36,6 +36,8 @@ func newTable[V any]() *table[V] {
 	}
 }
 
+// get records one access per Get or GetOrLoad. The recheck in acquire
+// must not count the same request a second time.
 func (t *table[V]) get(key string) (entry[V], bool) {
 	if t.policy != nil {
 		t.mu.Lock()
@@ -52,9 +54,7 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 // eager refresh: GetOrLoad can then return it without starting or joining a
 // run.
 func (t *table[V]) hit(key string, now time.Time) (V, bool) {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	e, ok := t.lookup(key)
+	e, ok := t.get(key)
 	if !ok || !e.isFresh(now) || e.isDue(now) {
 		var zero V
 		return zero, false
@@ -204,9 +204,7 @@ func (t *table[V]) storeWhileRunning(r *run[V], e entry[V]) {
 	}
 }
 
-// lookup returns the entry for key on behalf of a caller reading it. Every
-// read by Get or GetOrLoad goes through it, so there is one place that sees
-// each key being used. expire does not: changing a value is not using it.
+// lookup checks for a value without updating the policy.
 // The caller must hold the lock, for reading at least.
 func (t *table[V]) lookup(key string) (entry[V], bool) {
 	e, ok := t.entries[key]

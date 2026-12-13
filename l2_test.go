@@ -540,3 +540,30 @@ func TestAlreadyCanceledGetStaysLocal(t *testing.T) {
 		t.Errorf("canceled caller started %d L2 reads", n)
 	}
 }
+
+func TestAbandonedGetIsNotStoreFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store := &blockedRead{memoryStore: &memoryStore{}, gate: newGate()}
+	reports := make(chan error, 1)
+	c := shored.New[int](shored.WithL2(store), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		L2Error: func(_ context.Context, _ string, err error) { reports <- err },
+	}))
+	result := make(chan bool, 1)
+	go func() {
+		_, ok, err := c.Get(ctx, "k")
+		result <- !ok && err == nil
+	}()
+	receive(t, store.started, "store read")
+	cancel()
+	if !receive(t, result, "canceled Get") {
+		t.Error("canceled Get did not return a miss")
+	}
+	c.Close()
+	receive(t, c.Done(), "store read to return")
+	select {
+	case err := <-reports:
+		t.Errorf("unexpected store failure on cancellation: %v", err)
+	default:
+	}
+}

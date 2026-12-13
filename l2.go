@@ -3,6 +3,7 @@ package shored
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -102,7 +103,9 @@ func (c *Cache[V]) fetchForGet(ctx context.Context, key string, p *promotion[V])
 	e, ok, err := c.readL2(ctx, key, nil, nil)
 	c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
 	p.read.entry, p.read.found = e, ok
-	c.emit.l2Error(ctx, key, "get", err)
+	if err != nil && !errors.Is(err, ctx.Err()) {
+		c.emit.l2Error(ctx, key, "get", err)
+	}
 	close(p.read.done)
 }
 

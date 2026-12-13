@@ -51,18 +51,6 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 	return t.lookup(key)
 }
 
-// hit returns the value for key if it is fresh at now and not due for an
-// eager refresh: GetOrLoad can then return it without starting or joining a
-// run.
-func (t *table[V]) hit(key string, now time.Time) (V, bool) {
-	e, ok := t.get(key)
-	if !ok || !e.isFresh(now) || e.isDue(now) {
-		var zero V
-		return zero, false
-	}
-	return e.value, true
-}
-
 // set stores e for key, superseding any run in progress for key.
 func (t *table[V]) set(now time.Time, key string, e entry[V]) {
 	t.mu.Lock()
@@ -123,13 +111,13 @@ func (t *table[V]) expire(key string) {
 // Checking for a value and joining or starting a run must be one step: a run
 // that finished in between would otherwise go unnoticed and the loader would
 // be called a second time.
-func (t *table[V]) acquire(now time.Time, fresh *run[V]) (value V, hit bool, r *run[V], started bool) {
+func (t *table[V]) acquire(now time.Time, fresh *run[V], draw float64) (value V, hit bool, r *run[V], started bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	key := fresh.key
 	e, found := t.lookup(key)
 	if found && e.isFresh(now) {
-		if _, running := t.runs[key]; running || !e.isDue(now) {
+		if _, running := t.runs[key]; running || !e.isDue(now, draw) {
 			return e.value, true, nil, false
 		}
 		fresh.asRefreshOf(e)

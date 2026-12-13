@@ -195,14 +195,22 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 	// A hit that starts nothing needs no run: it is checked first, so it does
 	// not pay for preparing one. Anything else goes through acquire, which
 	// checks again under the lock.
-	if v, ok := c.table.hit(key, c.clock.Now()); ok {
-		c.emit.hit(ctx, key)
-		return v, nil
+	e, found := c.table.get(key)
+	now := c.clock.Now()
+	draw := 1.0 // No sample can trigger a refresh on an unseen value.
+	if found && e.isFresh(now) {
+		if e.refreshScale > 0 {
+			draw = c.rand()
+		}
+		if !e.isDue(now, draw) {
+			c.emit.hit(ctx, key)
+			return e.value, nil
+		}
 	}
 	cfg := c.resolve(opts)
 
 	fresh, loaderCtx := newRun[V](ctx, key, cfg)
-	v, hit, r, started := c.table.acquire(c.clock.Now(), fresh)
+	v, hit, r, started := c.table.acquire(c.clock.Now(), fresh, draw)
 	if started {
 		c.registerLoader(r)
 		c.start(loaderCtx, r, loader)

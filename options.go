@@ -74,6 +74,7 @@ type callConfig struct {
 	loadLifetime        time.Duration
 	cancelWhenAbandoned bool
 	refreshAfter        float64
+	refreshBeta         float64
 	ttlJitter           float64
 }
 
@@ -126,6 +127,15 @@ func WithCancelWhenAbandoned() CallOption {
 // A threshold outside (0, 1) means no eager refresh.
 func WithRefreshAfter(threshold float64) CallOption {
 	return func(cfg *callConfig) { cfg.refreshAfter = threshold }
+}
+
+// WithProbabilisticRefresh enables XFetch for a successful GetOrLoad.
+// On each fresh GetOrLoad hit the chance of a background refresh is
+// exp(-remainingTTL / (beta * previousLoadTime)). A larger beta starts
+// refreshes earlier. Set and instantaneous loads have no measured cost.
+// A fixed WithRefreshAfter threshold can also trigger the same refresh.
+func WithProbabilisticRefresh(beta float64) CallOption {
+	return func(cfg *callConfig) { cfg.refreshBeta = beta }
 }
 
 // WithStaleIfError lets GetOrLoad fall back to an expired value when the loader fails.

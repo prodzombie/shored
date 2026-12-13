@@ -298,3 +298,42 @@ func TestBackplaneReconnect(t *testing.T) {
 		t.Errorf("timers = %d, attempts = %d", clock.Pending(), bus.attempts)
 	}
 }
+
+func TestBackplaneCoalescesSetBurst(t *testing.T) {
+	ctx := t.Context()
+	store := &blockedRead{memoryStore: &memoryStore{}, gate: newGate()}
+	bus := &notifiedStore{L2Store: store}
+	missed := make(chan struct{}, 1)
+	c := shored.New[int](shored.WithL2(bus), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		Miss: func(context.Context, string) { missed <- struct{}{} },
+	}))
+	defer c.Close()
+	if err := c.Set(ctx, "k", 1); err != nil {
+		t.Fatal(err)
+	}
+	update := func(v string) {
+		if err := store.memoryStore.Set(ctx, "k", shored.L2Entry{Value: []byte(v), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		bus.notify(t, "k", shored.L2Set)
+	}
+	update("2")
+	receive(t, store.started, "initial read")
+	call := getOrLoadAsync(ctx, c, "k", failingLoader)
+	receive(t, missed, "joined read")
+	for _, v := range []string{"3", "4", "5", "6"} {
+		update(v)
+	}
+	close(store.release)
+	if got := receive(t, call, "latest value"); got.err != nil || got.value != 6 {
+		t.Errorf("caller got %+v, want 6", got)
+	}
+	if got, ok, err := c.Get(ctx, "k"); err != nil || !ok || got != 6 {
+		t.Errorf("Get = %d, %t, %v", got, ok, err)
+	}
+	c.Close()
+	receive(t, c.Done(), "drain")
+	if n := store.reads.Load(); n != 2 {
+		t.Errorf("got %d fetches, want one initial and one follow-up", n)
+	}
+}

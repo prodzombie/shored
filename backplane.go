@@ -70,6 +70,12 @@ func (c *Cache[V]) listen(bus L2Backplane) {
 func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if p := t.promotions[msg.Key]; msg.Action == L2Set && p != nil && p.pending != nil {
+		// The first read may already have captured the previous value.
+		// Keep its waiters and request one further read for the burst.
+		p.retry = true
+		return nil
+	}
 	switch msg.Action {
 	case L2Delete, L2Expire, L2Set:
 		if r := t.runs[msg.Key]; r != nil {
@@ -104,14 +110,21 @@ type syncRead[V any] struct {
 func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V]) {
 	defer c.leaveCall()
 	s := p.pending
-	var err error
-	s.entry, s.found, err = c.readL2(ctx, key, &s.version, nil)
-	if err != nil {
-		// The background read reports the error once. Joined loaders
-		// must never use a partial response as permission to publish.
-		s.version = ""
+	var failure error
+	for {
+		var version string
+		e, ok, err := c.readL2(ctx, key, &version, nil)
+		if err != nil {
+			// Never authorize a write with a partial response. Report
+			// failure after releasing waiters, so hooks can read the key.
+			failure = err
+			version = ""
+		}
+		if !c.table.finishPromotion(c.clock.Now(), key, p, e, ok) {
+			s.entry, s.found, s.version = e, ok, version
+			break
+		}
 	}
-	c.table.finishPromotion(c.clock.Now(), key, p, s.entry, s.found)
 	close(s.done)
-	c.emit.l2Error(ctx, key, "get", err)
+	c.emit.l2Error(ctx, key, "get", failure)
 }

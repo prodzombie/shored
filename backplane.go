@@ -124,7 +124,7 @@ func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V],
 	var failure error
 	for {
 		var version string
-		e, ok, err := c.readL2(ctx, key, &version, nil)
+		e, ok, err := c.readForPromotion(ctx, key, &version)
 		if err != nil {
 			// Never authorize a write with a partial response. Report
 			// failure after releasing waiters, so hooks can read the key.

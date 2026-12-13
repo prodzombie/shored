@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -100,13 +101,24 @@ func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
 func (c *Cache[V]) fetchForGet(ctx context.Context, key string, p *promotion[V]) {
 	defer c.leaveCall()
 	defer p.cancel()
-	e, ok, err := c.readL2(ctx, key, nil, nil)
+	e, ok, err := c.readForPromotion(ctx, key, nil)
 	c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
 	p.read.entry, p.read.found = e, ok
 	if err != nil && !errors.Is(err, ctx.Err()) {
 		c.emit.l2Error(ctx, key, "get", err)
 	}
 	close(p.read.done)
+}
+
+// Store code and custom JSON decoders run on a goroutine the callers
+// cannot recover from. Treat a panic like a failed lookup.
+func (c *Cache[V]) readForPromotion(ctx context.Context, key string, version *string) (e entry[V], ok bool, err error) {
+	defer func() {
+		if cause := recover(); cause != nil {
+			err = fmt.Errorf("read panicked: %v", cause)
+		}
+	}()
+	return c.readL2(ctx, key, version, nil)
 }
 
 func (c *Cache[V]) readL2(ctx context.Context, key string, version *string, pending *syncRead[V]) (entry[V], bool, error) {

@@ -22,3 +22,11 @@ class Comparisons(unittest.TestCase):
                        line.replace(" 100 ", " 1 "), "no benchmarks ran"):
             with self.assertRaises(ValueError):
                 compare.sample(output, "PolicyReads/Hot/Sync", 2, 100)
+
+    def test_paired_summary(self):
+        control = list(range(1, 13))
+        ratios = [10, 4, 12, 8, 1, 7, 11, 6, 9, 2, 5, 3]
+        other = [n * ratio for n, ratio in zip(control, ratios)]
+        self.assertEqual(compare.summary(control, other), (6.5, 3, 10))
+        with self.assertRaises(ValueError):
+            compare.summary(control, other[:-1])

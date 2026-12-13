@@ -2,6 +2,7 @@
 
 import subprocess
 import tempfile
+from statistics import median
 
 
 def order(variants, block):
@@ -50,6 +51,13 @@ def collect(binary):
         line = next(s for s in output.splitlines() if s.startswith("Benchmark"))
         print(block + 1, line, sep="\t", flush=True)
 
+
+def summary(control, candidate):
+    """Median paired ratio and central order statistics for 12 blocks."""
+    if len(control) != 12 or len(candidate) != 12:
+        raise ValueError("expected 12 pairs")
+    ratios = sorted(b / a for a, b in zip(control, candidate))
+    return median(ratios), ratios[2], ratios[9]
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:

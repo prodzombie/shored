@@ -293,3 +293,39 @@ func TestRedisCaches(t *testing.T) {
 		t.Fatalf("after Delete = %v, want %v", err, offline)
 	}
 }
+
+func TestRedisMissedNotification(t *testing.T) {
+	ctx := t.Context()
+	clients := server(t)
+	// Expose the conditional store only. This node cannot receive messages.
+	silent := struct{ shored.VersionedL2Store }{l2redis.New(clients(), "offline")}
+	a := cache[int](t, silent)
+	b := cache[int](t, l2redis.New(clients(), "offline"))
+	for _, operation := range []string{"set", "delete", "load"} {
+		t.Run(operation, func(t *testing.T) {
+			// Mutate after a has read its version, before its loader returns.
+			got, err := a.GetOrLoad(ctx, operation, func(context.Context) (int, error) {
+				var err error
+				switch operation {
+				case "set":
+					err = b.Set(ctx, operation, 7)
+				case "delete":
+					err = b.Delete(ctx, operation)
+				case "load":
+					_, err = b.GetOrLoad(ctx, operation, func(context.Context) (int, error) { return 7, nil })
+				}
+				return 42, err
+			})
+			if err != nil || got != 42 {
+				t.Fatalf("loader = %d, %v", got, err)
+			}
+			cold := cache[int](t, l2redis.New(clients(), "offline"))
+			for _, node := range []*shored.Cache[int]{a, cold} {
+				v, ok, err := node.Get(ctx, operation)
+				if err != nil || ok != (operation != "delete") || ok && v != 7 {
+					t.Errorf("after %s = %d, %t, %v", operation, v, ok, err)
+				}
+			}
+		})
+	}
+}

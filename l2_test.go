@@ -250,6 +250,44 @@ func TestL2ErrorsAreBestEffort(t *testing.T) {
 	}
 }
 
+func TestL2PromotionCannotUndoMutation(t *testing.T) {
+	ctx := context.Background()
+	for _, op := range []string{"delete", "expire", "set"} {
+		t.Run(op, func(t *testing.T) {
+			store := &blockedRead{memoryStore: &memoryStore{}, gate: newGate()}
+			writer := shored.New[int](shored.WithL2(store.memoryStore))
+			if err := writer.Set(ctx, "k", 1); err != nil {
+				t.Fatal(err)
+			}
+			c := shored.New[int](shored.WithL2(store))
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				c.Get(ctx, "k")
+			}()
+			receive(t, store.started, "remote read")
+			var err error
+			switch op {
+			case "delete":
+				err = c.Delete(ctx, "k")
+			case "expire":
+				err = c.Expire(ctx, "k")
+			case "set":
+				err = c.Set(ctx, "k", 2)
+			}
+			close(store.release)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receive(t, done, "remote read to finish")
+			v, ok, err := c.Get(ctx, "k")
+			if err != nil || ok != (op == "set") || ok && v != 2 {
+				t.Errorf("after %s and late read: Get = (%d, %t, %v)", op, v, ok, err)
+			}
+		})
+	}
+}
+
 func TestL2PromotionKeepsDeadline(t *testing.T) {
 	type item struct{ Name string }
 	ctx := context.Background()

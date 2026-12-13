@@ -9,10 +9,11 @@ import (
 // lock. Every step that must see both maps at once is a single method, so
 // each such step is atomic by construction.
 type table[V any] struct {
-	mu      sync.RWMutex
-	entries map[string]entry[V]
-	runs    map[string]*run[V]
-	policy  *policy
+	mu         sync.RWMutex
+	entries    map[string]entry[V]
+	runs       map[string]*run[V]
+	policy     *policy
+	promotions map[string]*promotion
 }
 
 // registration is the part of a run the table keeps track of. Unlike the
@@ -51,13 +52,39 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 	return t.lookup(key)
 }
 
-// promote subjects an L2 hit to the same capacity limit as a loaded
-// value, without superseding a local loader.
-func (t *table[V]) promote(now time.Time, key string, e entry[V]) {
+// A Get has no run to supersede. Concurrent remote reads share a token
+// until a mutation removes it. No history is kept for idle keys.
+type promotion struct{ readers int }
+
+func (t *table[V]) beginPromotion(key string) *promotion {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if old, ok := t.entries[key]; !ok || !old.isFresh(now) {
-		t.store(now, key, e, false)
+	if t.promotions == nil {
+		t.promotions = make(map[string]*promotion)
+	}
+	p := t.promotions[key]
+	if p == nil {
+		p = &promotion{}
+		t.promotions[key] = p
+	}
+	p.readers++
+	return p
+}
+
+func (t *table[V]) finishPromotion(now time.Time, key string, p *promotion, e entry[V], found bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.promotions[key] != p {
+		return
+	}
+	p.readers--
+	if p.readers == 0 {
+		delete(t.promotions, key)
+	}
+	if found && e.isFresh(now) {
+		if old, ok := t.entries[key]; !ok || !old.isFresh(now) {
+			t.store(now, key, e, false)
+		}
 	}
 }
 
@@ -81,6 +108,7 @@ func (t *table[V]) remove(key string) {
 // Deletion and eviction both retire the entry and prevent a pending
 // refresh or stale fallback from putting it back. The caller holds mu.
 func (t *table[V]) discard(key string) {
+	delete(t.promotions, key)
 	if t.policy != nil {
 		t.policy.remove(key)
 	}
@@ -95,6 +123,7 @@ func (t *table[V]) discard(key string) {
 func (t *table[V]) expire(key string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	delete(t.promotions, key)
 	if e, ok := t.entries[key]; ok {
 		// The zero time is before any real time, so the value is stale
 		// from now on, even at the instant Expire is called.
@@ -231,6 +260,7 @@ func (t *table[V]) store(now time.Time, key string, e entry[V], force bool) bool
 		}
 		p.store(key, e.expiresAt)
 	}
+	delete(t.promotions, key)
 	t.entries[key] = e
 	return true
 }

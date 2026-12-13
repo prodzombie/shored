@@ -54,6 +54,14 @@ func (e entry[V]) isDue(now time.Time, draw float64) bool {
 	return e.refreshScale > 0 && draw < math.Exp(-float64(e.expiresAt.Sub(now))/e.refreshScale)
 }
 
+// A failed refresh or stale retry should not start another refresh
+// on every hit while the cache is protecting the source.
+func (e entry[V]) withoutRefresh() entry[V] {
+	e.eagerAt = time.Time{}
+	e.refreshScale = 0
+	return e
+}
+
 // isFresh reports whether e can still be returned at time now.
 // A value is fresh until the instant its TTL ends, inclusive.
 func (e entry[V]) isFresh(now time.Time) bool {

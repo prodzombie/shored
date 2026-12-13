@@ -9,6 +9,41 @@ import (
 	"github.com/prodzombie/shored/fakeclock"
 )
 
+func TestFailedProbabilisticRefreshStopsRetrying(t *testing.T) {
+	ctx := context.Background()
+	for _, delay := range []time.Duration{0, 2 * time.Second} {
+		t.Run(delay.String(), func(t *testing.T) {
+			clock := fakeclock.New(time.Unix(0, 0))
+			c, log, finished := newLoggedCache(shored.WithClock(clock),
+				shored.WithRand(func() float64 { return 0.1 }))
+			stale := shored.WithStaleIfError(time.Minute, time.Second)
+			loader := func(context.Context) (int, error) {
+				clock.Advance(time.Second)
+				return 1, nil
+			}
+			if _, err := c.GetOrLoad(ctx, "k", loader, stale, shored.WithTTL(10*time.Second), shored.WithProbabilisticRefresh(1)); err != nil {
+				t.Fatal(err)
+			}
+			receive(t, finished, "first load")
+			clock.Advance(9 * time.Second)
+			fail := func(context.Context) (int, error) {
+				clock.Advance(delay)
+				return 0, errDatabaseDown
+			}
+			if v, err := c.GetOrLoad(ctx, "k", fail, stale); err != nil || v != 1 {
+				t.Fatalf("refresh hit = (%d, %v), want 1", v, err)
+			}
+			receive(t, finished, "failed refresh")
+			if v, err := c.GetOrLoad(ctx, "k", failingLoader); err != nil || v != 1 {
+				t.Fatalf("next hit = (%d, %v), want 1", v, err)
+			}
+			if got := log.only("Refresh"); len(got) != 1 {
+				t.Errorf("refreshes = %v, want exactly one", got)
+			}
+		})
+	}
+}
+
 func TestProbabilisticRefreshNearExpiry(t *testing.T) {
 	ctx := context.Background()
 	clock := fakeclock.New(time.Unix(0, 0))

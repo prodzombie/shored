@@ -50,9 +50,16 @@ func (t *table[V]) invalidate(msg L2Notification) *promotion[V] {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch msg.Action {
-	case L2Delete:
+	case L2Delete, L2Expire, L2Set:
+		if r := t.runs[msg.Key]; r != nil {
+			t.unregister(r)
+		}
+	default:
+		return nil
+	}
+	if msg.Action == L2Delete {
 		t.discard(msg.Key)
-	case L2Expire, L2Set:
+	} else {
 		t.markStale(msg.Key)
 		if _, warm := t.entries[msg.Key]; warm && msg.Action == L2Set {
 			p := t.newPromotion(msg.Key)

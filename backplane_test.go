@@ -121,3 +121,44 @@ func TestBackplaneSelectiveRefresh(t *testing.T) {
 		t.Errorf("%d remote writes, want original Set only", n)
 	}
 }
+
+func TestBackplaneDetachesObsoleteLoad(t *testing.T) {
+	for _, action := range []shored.L2Action{shored.L2Set, shored.L2Expire, shored.L2Delete} {
+		ctx := t.Context()
+		store := &memoryStore{}
+		bus := &notifiedStore{L2Store: store}
+		joined := make(chan struct{})
+		c := shored.New[int](shored.WithL2(bus), shored.WithOnJoin(func() { close(joined) }))
+		g := newGate()
+		first := getOrLoadAsync(ctx, c, "k", g.loader(1, nil))
+		receive(t, g.started, "old loader")
+		want := 3
+		if action == shored.L2Set {
+			if err := store.Set(ctx, "k", shored.L2Entry{Value: []byte("2"), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+			want = 2
+		}
+		bus.notify(t, "k", action)
+		later := getOrLoadAsync(ctx, c, "k", func(context.Context) (int, error) { return 3, nil })
+		select {
+		case got := <-later:
+			if got.err != nil || got.value != want {
+				t.Errorf("%v later demand = %+v, want %d", action, got, want)
+			}
+		case <-joined:
+			t.Errorf("%v joined a superseded loader", action)
+		case <-time.After(time.Second):
+			t.Error("later demand blocked")
+		}
+		close(g.release)
+		if got := receive(t, first, "old caller"); got.value != 1 || got.err != nil {
+			t.Errorf("old result = %+v", got)
+		}
+		if got, ok, err := c.Get(ctx, "k"); err != nil || !ok || got != want {
+			t.Errorf("%v Get = %d, %t, %v; want %d", action, got, ok, err, want)
+		}
+		c.Close()
+		receive(t, c.Done(), "shutdown")
+	}
+}

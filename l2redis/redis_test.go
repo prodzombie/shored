@@ -1,0 +1,153 @@
+package l2redis_test
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/prodzombie/shored"
+	"github.com/prodzombie/shored/fakeclock"
+	"github.com/prodzombie/shored/l2redis"
+	"github.com/redis/go-redis/v9"
+)
+
+// Start an isolated server with no TCP listener or persistent files.
+func server(t *testing.T) func() *redis.Client {
+	t.Helper()
+	bin := os.Getenv("REDIS_SERVER")
+	if bin == "" {
+		var err error
+		bin, err = exec.LookPath("redis-server")
+		if err != nil {
+			t.Skip("set REDIS_SERVER or install redis-server for Redis integration tests")
+		}
+	}
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "r.sock")
+	cmd := exec.Command(bin, "--port", "0", "--unixsocket", socket,
+		"--dir", dir, "--save", "", "--appendonly", "no")
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	client := func() *redis.Client {
+		c := redis.NewClient(&redis.Options{Network: "unix", Addr: socket, MaxRetries: -1})
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(socket); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := client().Ping(t.Context()).Err(); err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func cache[V any](t *testing.T, store shored.L2Store, opts ...shored.Option) *shored.Cache[V] {
+	t.Helper()
+	c := shored.New[V](append(opts, shored.WithL2(store))...)
+	t.Cleanup(func() { c.Close(); <-c.Done() })
+	return c
+}
+
+func TestRedisSharedEntry(t *testing.T) {
+	ctx := context.Background()
+	client := server(t)
+	now := time.Now().UTC()
+	clock := fakeclock.New(now)
+	type item struct {
+		Name string
+		N    int
+	}
+	key, want := "a:/\x00\xff", item{"pear", 9}
+	writer := cache[item](t, l2redis.New(client(), "fruit"), shored.WithClock(clock))
+	peer := l2redis.New(client(), "fruit")
+	other := l2redis.New(client(), "fruit:a")
+	if err := writer.Set(ctx, key, want, shored.WithTTL(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := other.Get(ctx, "/\x00\xff"); err != nil || ok {
+		t.Fatalf("namespace leak: hit %t, %v", ok, err)
+	}
+	reader := cache[item](t, peer, shored.WithClock(clock))
+	clock.Advance(time.Minute)
+	if got, ok, err := reader.Get(ctx, key); err != nil || !ok || got != want {
+		t.Fatalf("at deadline: (%+v, %t, %v)", got, ok, err)
+	}
+	clock.Advance(time.Nanosecond)
+	if _, ok, err := reader.Get(ctx, key); err != nil || ok {
+		t.Fatalf("past deadline: hit %t, %v", ok, err)
+	}
+	if err := writer.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := peer.Get(ctx, key); err != nil || ok {
+		t.Fatalf("after Delete: hit %t, %v", ok, err)
+	}
+}
+
+func TestRedisLoadVersion(t *testing.T) {
+	client := server(t)
+	a, b := l2redis.New(client(), "version"), l2redis.New(client(), "version")
+	ctx := t.Context()
+	key := "k"
+	value := func(v string) shored.L2Entry {
+		return shored.L2Entry{
+			Value: []byte(v), ExpiresAt: time.Now().Add(time.Minute),
+		}
+	}
+	read := func(s *l2redis.Store, want string) string {
+		t.Helper()
+		e, v, ok, err := s.GetForLoad(ctx, key)
+		if err != nil || v == "" || ok != (want != "") || string(e.Value) != want {
+			t.Fatalf("GetForLoad = %s, %q, %t, %v; want %q and a version", e.Value, v, ok, err, want)
+		}
+		return v
+	}
+	write := func(version string, want bool) {
+		t.Helper()
+		if ok, err := a.SetIfVersion(ctx, key, value("1"), version); err != nil || ok != want {
+			t.Fatalf("SetIfVersion(%q) = %t, %v; want %t", version, ok, err, want)
+		}
+	}
+	start := read(a, "")
+	if v := read(b, ""); v != start {
+		t.Fatalf("concurrent miss versions differ: %q, %q", start, v)
+	}
+	if _, ok, err := b.Get(ctx, key); err != nil || ok {
+		t.Fatalf("reservation visible: %t, %v", ok, err)
+	}
+	write(start, true)
+	write(start, false)
+	old := read(a, "1")
+	if err := b.Set(ctx, key, value("2")); err != nil {
+		t.Fatal(err)
+	}
+	write(old, false)
+	replaced := read(a, "2")
+	if err := b.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	write(replaced, false)
+	current := read(a, "")
+	write(start, false)
+	if err := b.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	write(current, false)
+	write(read(b, ""), true)
+}

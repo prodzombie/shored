@@ -225,6 +225,18 @@ type publication struct {
 	done     chan struct{}
 }
 
+// A conditional write must win in L2 before its value is visible locally.
+// Keep the run joinable during the store call. Later local writes still
+// supersede it and enqueue behind it.
+func (t *table[V]) reserveWrite(r *run[V]) publication {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if r.reg.superseded {
+		return publication{}
+	}
+	return t.enqueue(r.key)
+}
+
 func (t *table[V]) enqueue(key string) publication {
 	if t.writes == nil {
 		return publication{}

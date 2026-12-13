@@ -519,3 +519,24 @@ func TestGetUsesInterveningPromotion(t *testing.T) {
 		t.Errorf("issued %d reads for one promotion", n)
 	}
 }
+
+func TestAlreadyCanceledGetStaysLocal(t *testing.T) {
+	store := &memoryStore{}
+	c := shored.New[int](shored.WithL2(store))
+	if err := c.Set(t.Context(), "local", 7); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if v, ok, err := c.Get(ctx, "local"); err != nil || !ok || v != 7 {
+		t.Errorf("local Get = %d, %t, %v", v, ok, err)
+	}
+	if _, ok, err := c.Get(ctx, "cold"); err != nil || ok {
+		t.Errorf("cold Get = %t, %v", ok, err)
+	}
+	c.Close()
+	receive(t, c.Done(), "outstanding lookups")
+	if n := store.reads.Load(); n != 0 {
+		t.Errorf("canceled caller started %d L2 reads", n)
+	}
+}

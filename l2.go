@@ -73,6 +73,9 @@ func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *en
 }
 
 func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
+	if ctx.Err() != nil {
+		return entry[V]{}, false
+	}
 	local, p, readCtx := c.table.beginPromotion(ctx, c.clock.Now(), key)
 	if p == nil {
 		return local, true

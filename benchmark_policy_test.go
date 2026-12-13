@@ -279,3 +279,75 @@ func BenchmarkPolicyReads(b *testing.B) {
 		}
 	}
 }
+
+type policyRequest struct {
+	key string
+	id  int
+}
+
+// Keep BenchmarkReuseScan's key order. The second trace only changes
+// which hot set each round reuses.
+func policyTrace(shifting bool) []policyRequest {
+	var trace []policyRequest
+	for round := range 4 {
+		for i := range 64 {
+			id := i % 16
+			if shifting {
+				id += round * 16
+			}
+			trace = append(trace, policyRequest{"hot-" + strconv.Itoa(id), id})
+		}
+		for i := range 32 {
+			trace = append(trace, policyRequest{"scan-" + strconv.Itoa(round) + "-" + strconv.Itoa(i), 64 + round*32 + i})
+		}
+	}
+	return trace
+}
+
+func BenchmarkPolicyReplay(b *testing.B) {
+	for _, trace := range []string{"Reuse", "Shifting"} {
+		requests := policyTrace(trace == "Shifting")
+		if len(requests) != 384 {
+			b.Fatalf("invalid trace of %d keys", len(requests))
+		}
+		for _, variant := range policyVariants {
+			b.Run(trace+"/"+variant.name, func(b *testing.B) {
+				now := time.Now()
+				deadline := now.Add(time.Hour)
+				var total policyStats
+				var hits int
+				b.ReportAllocs()
+				for b.Loop() {
+					b.StopTimer()
+					t := policyFixture(32)
+					b.StartTimer()
+					get, worker := variant.begin(t)
+					for _, q := range requests {
+						if e, ok := get(q.key); ok {
+							if e.value != q.id || !e.isFresh(now) {
+								b.Fatalf("wrong value %d for %q", e.value, q.key)
+							}
+							hits++
+							continue
+						}
+						t.mu.Lock()
+						t.store(now, q.key, entry[int]{value: q.id, expiresAt: deadline}, false)
+						n := len(t.entries)
+						t.mu.Unlock()
+						if n > 32 {
+							b.Fatalf("capacity exceeded: %d", n)
+						}
+					}
+					stats := worker.finish(b, len(requests))
+					total.batches += stats.batches
+					total.dropped += stats.dropped
+				}
+				total.report(b)
+				h := float64(hits) / float64(b.N)
+				b.ReportMetric(float64(len(requests)), "requests/op")
+				b.ReportMetric(h, "hits/op")
+				b.ReportMetric(float64(len(requests))-h, "loads/op")
+			})
+		}
+	}
+}

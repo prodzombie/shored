@@ -2,6 +2,8 @@ package shored_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -176,6 +178,75 @@ func TestL2Invalidation(t *testing.T) {
 				t.Fatalf("load error = %v, want %v", err, errDatabaseDown)
 			}
 		})
+	}
+}
+
+type brokenStore struct{ err error }
+
+func (s brokenStore) Get(_ context.Context, key string) (shored.L2Entry, bool, error) {
+	if key == "decode" {
+		return shored.L2Entry{Value: []byte("{"), ExpiresAt: time.Now().Add(time.Hour)}, true, nil
+	}
+	return shored.L2Entry{}, false, s.err
+}
+
+func (s brokenStore) Set(context.Context, string, shored.L2Entry) error { return s.err }
+func (s brokenStore) Delete(context.Context, string) error              { return s.err }
+
+func TestL2ErrorsAreBestEffort(t *testing.T) {
+	ctx := context.Background()
+	offline := errors.New("offline")
+	var mu sync.Mutex
+	got := make(map[string][]error)
+	events := shored.Events{L2Error: func(_ context.Context, key string, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		got[key] = append(got[key], err)
+	}}
+	c := shored.New[any](shored.WithL2(brokenStore{offline}), shored.WithSyncEvents(), shored.WithEvents(events))
+	for _, key := range []string{"read", "decode"} {
+		if _, ok, err := c.Get(ctx, key); err != nil || ok {
+			t.Errorf("Get(%q) = (hit %t, %v), want miss", key, ok, err)
+		}
+	}
+	loader := func(context.Context) (any, error) { return 42, nil }
+	if v, err := c.GetOrLoad(ctx, "load", loader); err != nil || v != 42 {
+		t.Errorf("load = (%v, %v), want 42", v, err)
+	}
+	for key, value := range map[string]any{"set": 7, "encode": make(chan int)} {
+		if err := c.Set(ctx, key, value); err != nil {
+			t.Error(err)
+		}
+		if v, ok, err := c.Get(ctx, key); err != nil || !ok || v != value {
+			t.Errorf("local Get(%q) = (%v, %t, %v), want %v", key, v, ok, err, value)
+		}
+	}
+	if err := c.Delete(ctx, "set"); err != nil {
+		t.Error(err)
+	}
+	if err := c.Expire(ctx, "load"); err != nil {
+		t.Error(err)
+	}
+	c.Close()
+	<-c.Done()
+	for key, ops := range map[string][]string{
+		"read": {"get"}, "decode": {"get"}, "encode": {"set"},
+		"set": {"set", "delete"}, "load": {"get", "set", "delete"},
+	} {
+		if len(got[key]) != len(ops) {
+			t.Errorf("%s errors = %v, want %v", key, got[key], ops)
+		}
+		for _, op := range ops {
+			found := false
+			for _, err := range got[key] {
+				if strings.Contains(err.Error(), op) && (key == "encode" || key == "decode" || errors.Is(err, offline)) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("missing %s error for %s in %v", op, key, got[key])
+			}
+		}
 	}
 }
 

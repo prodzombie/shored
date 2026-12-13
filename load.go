@@ -82,7 +82,9 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 	// Only the owner of the run consults L2. A refresh already has a
 	// fresh value and must reach the source to replace it.
 	if c.l2 != nil && !r.eager {
-		if e, ok, _ := c.readL2(ctx, r.key); ok {
+		e, ok, err := c.readL2(ctx, r.key)
+		result.readErr = err
+		if ok {
 			result.value, result.remote = e.value, &e
 			returned = true
 			return
@@ -187,18 +189,21 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 	if lifetime != nil {
 		lifetime.Stop()
 	}
+	var writeErr error
 	if stored && result.err == nil && result.remote == nil && c.l2 != nil {
-		c.writeL2(ctx, r.key, e)
+		writeErr = c.writeL2(ctx, r.key, e)
 	}
 	r.cancel()
 	c.unregisterLoader(r)
 	r.release(result)
+	c.emit.l2Error(ctx, r.key, "set", writeErr)
 	c.reportCompletion(ctx, r, result, stored, background)
 }
 
 // reportCompletion runs after callers are released so sync handlers cannot
 // delay them. It reports what the loader did, even after an expiration.
 func (c *Cache[V]) reportCompletion(ctx context.Context, r *run[V], result loadResult[V], stored, background bool) {
+	c.emit.l2Error(ctx, r.key, "get", result.readErr)
 	if result.err != nil {
 		c.emit.loadError(ctx, r.key, result.err, background)
 	} else if result.remote == nil {

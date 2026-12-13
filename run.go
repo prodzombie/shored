@@ -11,6 +11,7 @@ type loadResult[V any] struct {
 	err      error
 	duration time.Duration
 	remote   *entry[V] // An L2 hit keeps its original expiration.
+	readErr  error     // Report after releasing waiters.
 }
 
 // run is one loader call in progress for a key. Callers that miss on the

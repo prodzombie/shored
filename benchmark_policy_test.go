@@ -1,6 +1,8 @@
 package shored
 
 import (
+	"runtime"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -188,6 +190,92 @@ func TestPolicyBatchSize(t *testing.T) {
 		}
 		if table.policy.order.Front().Value.(*resident).key != "a" {
 			t.Errorf("size %d lost last hit", size)
+		}
+	}
+}
+
+type policyVariant struct {
+	name string
+	size int
+	drop bool
+}
+
+var policyVariants = []policyVariant{
+	{"Sync", 0, false},
+	{"Single", 1, false},
+	{"Batch", policyBatch, false},
+	{"Drop", policyBatch, true},
+}
+
+func (v policyVariant) begin(t *table[int]) (func(string) (entry[int], bool), *bufferedPolicy) {
+	if v.size == 0 {
+		return t.get, nil
+	}
+	worker := newBufferedPolicy(t, v.size, v.drop)
+	return worker.get, worker
+}
+
+type policyStats struct{ batches, dropped int }
+
+func (w *bufferedPolicy) finish(b *testing.B, requests int) policyStats {
+	if w == nil {
+		return policyStats{batches: requests}
+	}
+	w.drain()
+	dropped := int(w.dropped.Load())
+	if w.applied+dropped != requests || !w.drop && dropped != 0 || w.batches != (w.applied+w.batchSize-1)/w.batchSize {
+		b.Fatalf("%d requests, %d applied, %d dropped in %d batches", requests, w.applied, dropped, w.batches)
+	}
+	return policyStats{w.batches, dropped}
+}
+
+func (s policyStats) report(b *testing.B) {
+	b.ReportMetric(float64(s.batches)/float64(b.N), "batches/op")
+	b.ReportMetric(float64(s.dropped)/float64(b.N), "drops/op")
+}
+
+func BenchmarkPolicyReads(b *testing.B) {
+	const size = 1 << 14
+	keys := make([]string, size)
+	for i := range keys {
+		keys[i] = "key-" + strconv.Itoa(i)
+	}
+	for _, traffic := range []string{"Hot", "Disjoint"} {
+		for _, variant := range policyVariants {
+			b.Run(traffic+"/"+variant.name, func(b *testing.B) {
+				table := policyFixture(size, keys...)
+				now := time.Now()
+				workers := runtime.GOMAXPROCS(0)
+				if workers > size {
+					b.Fatal("more workers than keys")
+				}
+				var next atomic.Int64
+				b.ReportAllocs()
+				b.ResetTimer()
+				get, worker := variant.begin(table)
+				b.RunParallel(func(pb *testing.PB) {
+					id := int(next.Add(1) - 1)
+					begin, end := id*size/workers, (id+1)*size/workers
+					if traffic == "Hot" {
+						begin, end = 0, 1
+					}
+					i := begin
+					for pb.Next() {
+						e, ok := get(keys[i])
+						if !ok || e.value != i || !e.isFresh(now) {
+							b.Errorf("key %q = %d, hit %t", keys[i], e.value, ok)
+							return
+						}
+						i++
+						if i == end {
+							i = begin
+						}
+					}
+				})
+				stats := worker.finish(b, b.N)
+				b.StopTimer()
+				stats.report(b)
+			})
 		}
 	}
 }

@@ -8,6 +8,7 @@ type Option func(*config)
 type config struct {
 	clock               Clock
 	defaultTTL          time.Duration
+	defaultTTLJitter    float64
 	defaultLoadLifetime time.Duration
 
 	// emit reports events to the handlers given to WithEvents.
@@ -34,6 +35,12 @@ func WithClock(clock Clock) Option {
 // is given no TTL.
 func WithDefaultTTL(d time.Duration) Option {
 	return func(cfg *config) { cfg.defaultTTL = d }
+}
+
+// WithDefaultTTLJitter applies WithTTLJitter to Set and GetOrLoad by default.
+// A per-call WithTTLJitter replaces it, including zero to disable jitter.
+func WithDefaultTTLJitter(fraction float64) Option {
+	return func(cfg *config) { cfg.defaultTTLJitter = fraction }
 }
 
 // WithDefaultLoadLifetime sets how long a loader run can keep its key busy
@@ -126,7 +133,7 @@ func WithStaleIfError(maxAge, retryAfter time.Duration) CallOption {
 
 // resolve applies opts on top of the cache's defaults.
 func (c *Cache[V]) resolve(opts []CallOption) callConfig {
-	defaults := callConfig{ttl: c.defaultTTL, loadLifetime: c.defaultLoadLifetime}
+	defaults := callConfig{ttl: c.defaultTTL, ttlJitter: c.defaultTTLJitter, loadLifetime: c.defaultLoadLifetime}
 	// Applying options moves cfg to the heap, since its address is passed to
 	// them: without options, the defaults are returned as they are.
 	if len(opts) == 0 {

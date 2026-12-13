@@ -3,8 +3,11 @@ package l2redis
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/prodzombie/shored"
 	"github.com/redis/go-redis/v9"
@@ -24,26 +27,76 @@ func New(client redis.UniversalClient, namespace string) *Store {
 
 // Get reads an entry without extending its lifetime.
 func (s *Store) Get(ctx context.Context, key string) (shored.L2Entry, bool, error) {
-	var e shored.L2Entry
-	data, err := s.client.Get(ctx, s.prefix+key).Bytes()
+	data, err := s.client.Get(ctx, s.prefix+key).Result()
 	if err == redis.Nil {
-		return e, false, nil
+		return shored.L2Entry{}, false, nil
 	}
-	if err != nil {
-		return e, false, err
-	}
-	err = json.Unmarshal(data, &e)
-	return e, err == nil, err
+	e, _, ok, err := decode(data, err)
+	return e, ok, err
 }
+
+func decode(data string, err error) (shored.L2Entry, string, bool, error) {
+	var e shored.L2Entry
+	if err != nil {
+		return e, "", false, err
+	}
+	version, payload, ok := strings.Cut(data, "\n")
+	if !ok || version == "" {
+		return e, "", false, errors.New("l2redis: malformed version")
+	}
+	if payload == "" {
+		return e, version, false, nil
+	}
+	if err := json.Unmarshal([]byte(payload), &e); err != nil {
+		return e, "", false, err
+	}
+	return e, version, true, nil
+}
+
+// A miss needs an identity too. Keep it for five minutes so an abandoned
+// load cannot leak keys. Losing the reservation makes a late write fail.
+var reserve = redis.NewScript(`
+local current = redis.call('GET', KEYS[1])
+if current then return current end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', 300)
+return ARGV[1]`)
+
+// GetForLoad atomically reads the value and the version a loader must
+// present to replace it, including on a miss.
+func (s *Store) GetForLoad(ctx context.Context, key string) (shored.L2Entry, string, bool, error) {
+	return decode(reserve.Run(ctx, s.client, []string{s.prefix + key}, rand.Text()+"\n").Text())
+}
+
+var write = redis.NewScript(`
+if ARGV[1] ~= '' then
+    local old = redis.call('GET', KEYS[1])
+    if not old or string.sub(old, 1, #ARGV[1]+1) ~= ARGV[1] .. '\n' then return 0 end
+end
+redis.call('SET', KEYS[1], ARGV[2], 'PXAT', ARGV[3])
+return 1`)
 
 // Set stores the absolute deadline with the value. Redis drops the key
 // at the first whole millisecond after Shored's inclusive deadline.
 func (s *Store) Set(ctx context.Context, key string, e shored.L2Entry) error {
+	_, err := s.store(ctx, key, e, "")
+	return err
+}
+
+// SetIfVersion returns false when another mutation or eviction has
+// invalidated the version obtained by GetForLoad.
+func (s *Store) SetIfVersion(ctx context.Context, key string, e shored.L2Entry, version string) (bool, error) {
+	if version == "" {
+		return false, nil
+	}
+	return s.store(ctx, key, e, version)
+}
+
+func (s *Store) store(ctx context.Context, key string, e shored.L2Entry, version string) (bool, error) {
 	data, err := json.Marshal(e)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return s.client.Do(ctx, "SET", s.prefix+key, data, "PXAT", e.ExpiresAt.UnixMilli()+1).Err()
+	return write.Run(ctx, s.client, []string{s.prefix + key}, version, rand.Text()+"\n"+string(data), e.ExpiresAt.UnixMilli()+1).Bool()
 }
 
 // Delete removes the shared entry.

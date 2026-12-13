@@ -99,3 +99,55 @@ func TestRedisSharedEntry(t *testing.T) {
 		t.Fatalf("after Delete: hit %t, %v", ok, err)
 	}
 }
+
+func TestRedisLoadVersion(t *testing.T) {
+	client := server(t)
+	a, b := l2redis.New(client(), "version"), l2redis.New(client(), "version")
+	ctx := t.Context()
+	key := "k"
+	value := func(v string) shored.L2Entry {
+		return shored.L2Entry{
+			Value: []byte(v), ExpiresAt: time.Now().Add(time.Minute),
+		}
+	}
+	read := func(s *l2redis.Store, want string) string {
+		t.Helper()
+		e, v, ok, err := s.GetForLoad(ctx, key)
+		if err != nil || v == "" || ok != (want != "") || string(e.Value) != want {
+			t.Fatalf("GetForLoad = %s, %q, %t, %v; want %q and a version", e.Value, v, ok, err, want)
+		}
+		return v
+	}
+	write := func(version string, want bool) {
+		t.Helper()
+		if ok, err := a.SetIfVersion(ctx, key, value("1"), version); err != nil || ok != want {
+			t.Fatalf("SetIfVersion(%q) = %t, %v; want %t", version, ok, err, want)
+		}
+	}
+	start := read(a, "")
+	if v := read(b, ""); v != start {
+		t.Fatalf("concurrent miss versions differ: %q, %q", start, v)
+	}
+	if _, ok, err := b.Get(ctx, key); err != nil || ok {
+		t.Fatalf("reservation visible: %t, %v", ok, err)
+	}
+	write(start, true)
+	write(start, false)
+	old := read(a, "1")
+	if err := b.Set(ctx, key, value("2")); err != nil {
+		t.Fatal(err)
+	}
+	write(old, false)
+	replaced := read(a, "2")
+	if err := b.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	write(replaced, false)
+	current := read(a, "")
+	write(start, false)
+	if err := b.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	write(current, false)
+	write(read(b, ""), true)
+}

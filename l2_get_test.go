@@ -4,6 +4,8 @@ package shored_test
 
 import (
 	"context"
+	"runtime"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -186,4 +188,76 @@ func TestCloseCancelsSharedGet(t *testing.T) {
 		<-second
 		<-c.Done()
 	})
+}
+
+// The first read fails inside cache-owned code after callers have joined.
+type interruptedRead struct {
+	*blockedRead
+	interrupt func()
+}
+
+func (s *interruptedRead) Get(ctx context.Context, key string) (shored.L2Entry, bool, error) {
+	e, ok, err := s.blockedRead.Get(ctx, key)
+	if s.reads.Load() == 1 {
+		s.interrupt()
+	}
+	return e, ok, err
+}
+
+func TestSharedReadPanic(t *testing.T) {
+	checkInterruptedRead(t, func() { panic("store unavailable") }, "store unavailable")
+}
+
+func TestSharedReadGoexit(t *testing.T) {
+	checkInterruptedRead(t, runtime.Goexit, "exited without returning")
+}
+
+func checkInterruptedRead(t *testing.T, interrupt func(), want string) {
+	t.Helper()
+	for _, mode := range []string{"demand", "peer"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				store := &interruptedRead{&blockedRead{memoryStore: &memoryStore{}, gate: newGate()}, interrupt}
+				bus := &notifiedStore{L2Store: store}
+				reports := make(chan error, 4)
+				c := shored.New[int](
+					shored.WithL2(bus), shored.WithBackplaneRefreshLimit(1), shored.WithSyncEvents(),
+					shored.WithEvents(shored.Events{
+						L2Error: func(_ context.Context, _ string, err error) { reports <- err },
+					}),
+				)
+				defer c.Close()
+				if mode == "peer" {
+					if err := c.Set(ctx, "k", 1); err != nil {
+						t.Fatal(err)
+					}
+					bus.notify(t, "k", shored.L2Set)
+				}
+				a, b := asyncGet(ctx, c, "k"), asyncGet(ctx, c, "k")
+				synctest.Wait()
+				close(store.release)
+				synctest.Wait()
+				if len(a) != 1 || len(b) != 1 || <-a != (getResult{}) || <-b != (getResult{}) {
+					t.Fatal("joined readers did not both return a miss")
+				}
+				if len(reports) != 1 || !strings.Contains((<-reports).Error(), want) {
+					t.Fatalf("want one L2Error containing %q", want)
+				}
+				if err := store.Set(ctx, "k", shored.L2Entry{Value: []byte("9"), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+					t.Fatal(err)
+				}
+				if mode == "peer" {
+					bus.notify(t, "k", shored.L2Set)
+					synctest.Wait()
+					if store.reads.Load() != 2 {
+						t.Fatal("next notification could not reuse the slot")
+					}
+				}
+				if v, ok, err := c.Get(ctx, "k"); err != nil || !ok || v != 9 || store.reads.Load() != 2 {
+					t.Errorf("retry = %d, %t, %v, reads = %d", v, ok, err, store.reads.Load())
+				}
+			})
+		})
+	}
 }

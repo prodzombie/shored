@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -21,6 +22,9 @@ type L2Entry struct {
 // L2Store holds entries shared by caches using the same key space and
 // JSON value type. Implementations must be safe for concurrent calls and
 // respect context cancellation. Get reports an absent key with false, nil.
+// The cache runs shared Get lookups and backplane reads on its own
+// goroutines. If a store or decoder panics or exits either read without
+// returning, waiting readers see a miss and L2Error reports the failure.
 type L2Store interface {
 	Get(ctx context.Context, key string) (L2Entry, bool, error)
 	Set(ctx context.Context, key string, e L2Entry) error
@@ -100,13 +104,55 @@ func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
 func (c *Cache[V]) fetchForGet(ctx context.Context, key string, p *promotion[V]) {
 	defer c.leaveCall()
 	defer p.cancel()
-	e, ok, err := c.readL2(ctx, key, nil, nil)
-	c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
-	p.read.entry, p.read.found = e, ok
-	if err != nil && !errors.Is(err, ctx.Err()) {
+	defer close(p.read.done)
+	c.promote(ctx, key, p, func(err error) {
 		c.emit.l2Error(ctx, key, "get", err)
+	})
+}
+
+// A store or JSON decoder can panic or call runtime.Goexit on this
+// goroutine. In either case retire the read and release its waiters.
+func (c *Cache[V]) promote(ctx context.Context, key string, p *promotion[V], complete func(error)) {
+	var failure error
+	var reading bool
+	defer func() {
+		if reading {
+			c.table.abandonPromotion(key, p)
+			if cause := recover(); cause != nil {
+				failure = fmt.Errorf("read panicked: %v", cause)
+			} else {
+				failure = errors.New("read exited without returning")
+			}
+		}
+		complete(failure)
+	}()
+
+	for {
+		var version string
+		var dest *string
+		if p.fromPeer() {
+			// A loader can join a peer refresh and use its version.
+			dest = &version
+		}
+		reading = true
+		e, ok, err := c.readL2(ctx, key, dest, nil)
+		reading = false
+		if err != nil {
+			// Abandonment and shutdown deliberately cancel the read.
+			if !errors.Is(err, ctx.Err()) {
+				failure = err
+			}
+			version = "" // A partial response cannot authorize a write.
+		}
+		if !c.table.finishPromotion(c.clock.Now(), key, p, e, ok) {
+			p.read.entry, p.read.found, p.read.version = e, ok, version
+			return
+		}
+		if ctx.Err() != nil {
+			c.table.abandonPromotion(key, p)
+			return
+		}
 	}
-	close(p.read.done)
 }
 
 func (c *Cache[V]) readL2(ctx context.Context, key string, version *string, pending *syncRead[V]) (entry[V], bool, error) {

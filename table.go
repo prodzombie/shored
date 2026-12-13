@@ -104,6 +104,16 @@ func (t *table[V]) leavePromotion(key string, p *promotion[V]) {
 	}
 }
 
+// An interrupted worker cannot perform a requested retry. A later
+// caller may already have registered a different read for this key.
+func (t *table[V]) abandonPromotion(key string, p *promotion[V]) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.promotions[key] == p {
+		delete(t.promotions, key)
+	}
+}
+
 func (t *table[V]) newPromotion(key string) *promotion[V] {
 	if t.promotions == nil {
 		t.promotions = make(map[string]*promotion[V])

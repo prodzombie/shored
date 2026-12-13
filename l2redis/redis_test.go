@@ -2,6 +2,7 @@ package l2redis_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -208,5 +209,87 @@ func TestRedisNotifications(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("subscription still open")
+	}
+}
+
+type observedStore struct {
+	*l2redis.Store
+	fetched chan string
+}
+
+func (s *observedStore) GetForLoad(ctx context.Context, key string) (shored.L2Entry, string, bool, error) {
+	e, version, ok, err := s.Store.GetForLoad(ctx, key)
+	select {
+	case s.fetched <- key:
+	case <-ctx.Done():
+	}
+	return e, version, ok, err
+}
+
+func TestRedisCaches(t *testing.T) {
+	ctx := t.Context()
+	clients := server(t)
+	a := cache[int](t, l2redis.New(clients(), "peers"))
+	fallback := shored.WithStaleIfError(time.Minute, 15*time.Second)
+	if err := a.Set(ctx, "warm", 1, fallback); err != nil {
+		t.Fatal(err)
+	}
+	store := &observedStore{l2redis.New(clients(), "peers"), make(chan string, 8)}
+	b := cache[int](t, store)
+	check := func(want int) {
+		t.Helper()
+		if got, ok, err := b.Get(ctx, "warm"); err != nil || !ok || got != want {
+			t.Fatalf("Get = %d, %t, %v; want %d", got, ok, err, want)
+		}
+	}
+	check(1)
+	if err := a.Set(ctx, "cold", 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Set(ctx, "warm", 2, fallback); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case key := <-store.fetched:
+		if key != "warm" {
+			t.Fatalf("unexpected fetch for %q", key)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no refresh before demand")
+	}
+	check(2)
+	offline := errors.New("source offline")
+	loader := func(context.Context) (int, error) { return 0, offline }
+	waitMiss := func() {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			_, ok, err := b.Get(ctx, "warm")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !ok {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("peer invalidation did not arrive")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if err := a.Expire(ctx, "warm"); err != nil {
+		t.Fatal(err)
+	}
+	waitMiss()
+	if got, err := b.GetOrLoad(ctx, "warm", loader, fallback); err != nil || got != 2 {
+		t.Fatalf("after Expire = %d, %v", got, err)
+	}
+	check(2)
+	if err := a.Delete(ctx, "warm"); err != nil {
+		t.Fatal(err)
+	}
+	waitMiss()
+	if _, err := b.GetOrLoad(ctx, "warm", loader, fallback); err != offline {
+		t.Fatalf("after Delete = %v, want %v", err, offline)
 	}
 }

@@ -135,6 +135,50 @@ func TestGetOrLoadSharesL2Read(t *testing.T) {
 	}
 }
 
+func TestL2Invalidation(t *testing.T) {
+	ctx := context.Background()
+	stale := shored.WithStaleIfError(time.Minute, time.Second)
+	for _, tc := range []struct {
+		name          string
+		expire, local bool
+	}{
+		{"delete", false, true},
+		{"expire", true, true},
+		{"delete cold", false, false},
+		{"expire cold", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &memoryStore{}
+			newCache := func() *shored.Cache[int] { return shored.New[int](shored.WithL2(store)) }
+			c := newCache()
+			if err := c.Set(ctx, "k", 42, stale); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.local {
+				c = newCache()
+			}
+			invalidate := c.Delete
+			if tc.expire {
+				invalidate = c.Expire
+			}
+			if err := invalidate(ctx, "k"); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, err := newCache().Get(ctx, "k"); err != nil || ok {
+				t.Fatalf("cold peer = (hit %t, %v), want miss", ok, err)
+			}
+			v, err := c.GetOrLoad(ctx, "k", failingLoader, stale)
+			if tc.expire && tc.local {
+				if err != nil || v != 42 {
+					t.Fatalf("local fallback = (%d, %v), want 42", v, err)
+				}
+			} else if err != errDatabaseDown {
+				t.Fatalf("load error = %v, want %v", err, errDatabaseDown)
+			}
+		})
+	}
+}
+
 func TestL2PromotionKeepsDeadline(t *testing.T) {
 	type item struct{ Name string }
 	ctx := context.Background()

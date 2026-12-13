@@ -376,3 +376,26 @@ func TestBackplaneRefreshLifetime(t *testing.T) {
 		})
 	}
 }
+
+func TestBackplaneShutdownIsNotStoreFailure(t *testing.T) {
+	store := &blockedRead{memoryStore: &memoryStore{}, gate: newGate()}
+	bus := &notifiedStore{L2Store: store}
+	reports := make(chan error, 1)
+	c := shored.New[int](shored.WithL2(bus), shored.WithBackplaneRefreshLimit(1),
+		shored.WithEvents(shored.Events{
+			L2Error: func(_ context.Context, _ string, err error) { reports <- err },
+		}))
+	defer c.Close()
+	if err := c.Set(t.Context(), "k", 1); err != nil {
+		t.Fatal(err)
+	}
+	bus.notify(t, "k", shored.L2Set)
+	receive(t, store.started, "background refresh")
+	c.Close()
+	receive(t, c.Done(), "cancellation of the refresh")
+	select {
+	case err := <-reports:
+		t.Errorf("shutdown reported an L2 failure: %v", err)
+	default:
+	}
+}

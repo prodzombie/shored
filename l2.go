@@ -103,9 +103,7 @@ func (c *Cache[V]) fetchForGet(ctx context.Context, key string, p *promotion[V])
 	defer p.cancel()
 	defer close(p.read.done)
 	c.promote(ctx, key, p, func(err error) {
-		if err != nil && !errors.Is(err, ctx.Err()) {
-			c.emit.l2Error(ctx, key, "get", err)
-		}
+		c.emit.l2Error(ctx, key, "get", err)
 	})
 }
 
@@ -137,7 +135,10 @@ func (c *Cache[V]) promote(ctx context.Context, key string, p *promotion[V], com
 		e, ok, err := c.readL2(ctx, key, dest, nil)
 		reading = false
 		if err != nil {
-			failure = err
+			// Abandonment and shutdown deliberately cancel the read.
+			if !errors.Is(err, ctx.Err()) {
+				failure = err
+			}
 			version = "" // A partial response cannot authorize a write.
 		}
 		if !c.table.finishPromotion(c.clock.Now(), key, p, e, ok) {

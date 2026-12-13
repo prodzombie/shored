@@ -52,6 +52,9 @@ func decode(data string, err error) (shored.L2Entry, string, bool, error) {
 	if err := json.Unmarshal([]byte(payload), &e); err != nil {
 		return e, "", false, err
 	}
+	if len(e.Value) == 0 || e.ExpiresAt.IsZero() {
+		return shored.L2Entry{}, "", false, errors.New("l2redis: missing value or expiry")
+	}
 	return e, version, true, nil
 }
 

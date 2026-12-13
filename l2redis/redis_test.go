@@ -385,3 +385,39 @@ func TestRedisBestEffort(t *testing.T) {
 	}
 	check("a", "get")
 }
+
+func TestRedisMalformedEntry(t *testing.T) {
+	ctx := t.Context()
+	clients := server(t)
+	raw := clients()
+	store := l2redis.New(clients(), "malformed")
+	if _, _, _, err := store.GetForLoad(ctx, "k"); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := raw.Keys(ctx, "*").Result()
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("expected one isolated record: %q, %v", keys, err)
+	}
+	for _, data := range []string{"missing-header", "v\n{", "v\nnull", "v\n{\"value\":42}", "v\n{\"expiresAt\":\"2099-01-01T00:00:00Z\"}"} {
+		if err := raw.Set(ctx, keys[0], data, time.Minute).Err(); err != nil {
+			t.Fatal(err)
+		}
+		reports := make(chan error, 2)
+		c := cache[int](t, store, shored.WithEvents(shored.Events{L2Error: func(_ context.Context, _ string, err error) { reports <- err }}))
+		got, err := c.GetOrLoad(ctx, "k", func(context.Context) (int, error) { return 9, nil })
+		if err != nil || got != 9 {
+			t.Fatalf("local result = %d, %v", got, err)
+		}
+		if got, ok, err := c.Get(ctx, "k"); err != nil || !ok || got != 9 {
+			t.Errorf("local Get = %d, %t, %v", got, ok, err)
+		}
+		c.Close()
+		<-c.Done()
+		if len(reports) != 1 || !strings.Contains((<-reports).Error(), "L2 get:") {
+			t.Errorf("missing read error for %q", data)
+		}
+		if got, err := raw.Get(ctx, keys[0]).Result(); err != nil || got != data {
+			t.Errorf("replaced %q with %q, %v", data, got, err)
+		}
+	}
+}

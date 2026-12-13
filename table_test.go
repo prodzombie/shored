@@ -13,7 +13,7 @@ func TestStoreWhileRunningKeepsValueOfFinishedRun(t *testing.T) {
 	fresh, _ := newRun[int](context.Background(), "answer", callConfig{})
 	defer fresh.cancel()
 
-	_, _, r, started := tbl.acquire(now, fresh)
+	_, _, r, started := tbl.acquire(now, fresh, 1)
 	if !started {
 		t.Fatalf("acquire on an empty table: did not start a run")
 	}

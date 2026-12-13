@@ -7,8 +7,9 @@ import (
 
 // loadResult is either the loader's response or the run's timeout result.
 type loadResult[V any] struct {
-	value V
-	err   error
+	value    V
+	err      error
+	duration time.Duration
 }
 
 // run is one loader call in progress for a key. Callers that miss on the
@@ -99,7 +100,7 @@ func (r *run[V]) fallback(now time.Time, cfg callConfig) (entry[V], bool) {
 	if !r.hasFallback(now, cfg) {
 		return entry[V]{}, false
 	}
-	e := r.stale
+	e := r.stale.withoutRefresh()
 	e.expiresAt = now.Add(cfg.staleRetryAfter)
 	if e.expiresAt.After(e.keepUntil) {
 		e.expiresAt = e.keepUntil
@@ -116,9 +117,7 @@ func (r *run[V]) failedEager(now time.Time) (entry[V], bool) {
 	if !r.eager || !r.stale.isFresh(now) {
 		return entry[V]{}, false
 	}
-	e := r.stale
-	e.eagerAt = time.Time{}
-	return e, true
+	return r.stale.withoutRefresh(), true
 }
 
 // failureEntry returns the entry to store when r fails at time now, and

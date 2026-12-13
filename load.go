@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -20,7 +21,7 @@ func (c *Cache[V]) start(ctx context.Context, r *run[V], loader Loader[V]) {
 	if r.cfg.loadLifetime == 0 {
 		go func() {
 			defer c.leaveCall()
-			execute(ctx, r, loader, func(result loadResult[V]) { c.finish(ctx, r, result, nil) })
+			c.execute(ctx, r, loader, func(result loadResult[V]) { c.finish(ctx, r, result, nil) })
 		}()
 		return
 	}
@@ -38,7 +39,7 @@ func (c *Cache[V]) startLoader(ctx context.Context, r *run[V], loader Loader[V])
 	completed := make(chan loadResult[V])
 	go func() {
 		defer c.leaveCall()
-		execute(ctx, r, loader, func(result loadResult[V]) {
+		c.execute(ctx, r, loader, func(result loadResult[V]) {
 			select {
 			case completed <- result:
 			case <-r.done:
@@ -70,7 +71,7 @@ func (c *Cache[V]) coordinate(ctx context.Context, r *run[V], completed <-chan l
 // execute hands off the loader result however the loader exits. A panic
 // would otherwise crash the program from a goroutine the caller does not own,
 // and leave every waiter blocked.
-func execute[V any](ctx context.Context, r *run[V], loader Loader[V], complete func(loadResult[V])) {
+func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], complete func(loadResult[V])) {
 	var result loadResult[V]
 	returned := false
 	defer func() {
@@ -83,7 +84,13 @@ func execute[V any](ctx context.Context, r *run[V], loader Loader[V], complete f
 		}
 		complete(result)
 	}()
-	result.value, result.err = loader(ctx)
+	if r.cfg.refreshBeta > 0 {
+		start := c.clock.Now()
+		result.value, result.err = loader(ctx)
+		result.duration = c.clock.Now().Sub(start)
+	} else {
+		result.value, result.err = loader(ctx)
+	}
 	returned = true
 }
 
@@ -161,6 +168,9 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 	store := result.err == nil
 	if store {
 		e = c.newEntry(now, result.value, r.cfg)
+		if scale := float64(result.duration) * r.cfg.refreshBeta; scale > 0 && !math.IsInf(scale, 1) {
+			e.refreshScale = scale
+		}
 	} else {
 		var zero V
 		result.value = zero

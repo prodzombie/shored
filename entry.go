@@ -1,6 +1,9 @@
 package shored
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 type entry[V any] struct {
 	value V
@@ -16,6 +19,9 @@ type entry[V any] struct {
 	// eagerAt is when the value becomes due for a refresh in the background.
 	// The zero time means the value is never refreshed eagerly.
 	eagerAt time.Time
+
+	// refreshScale is the last load duration in nanoseconds times beta.
+	refreshScale float64
 }
 
 // newEntry builds the entry for value under cfg, starting now.
@@ -39,10 +45,21 @@ func (c *Cache[V]) newEntry(now time.Time, value V, cfg callConfig) entry[V] {
 	return e
 }
 
-// isDue reports whether a hit on e at time now should refresh it. Like
-// freshness, the threshold is inclusive: e becomes due only after eagerAt.
-func (e entry[V]) isDue(now time.Time) bool {
-	return !e.eagerAt.IsZero() && e.eagerAt.Before(now)
+// A fixed threshold is crossed only after eagerAt. The probabilistic
+// check uses the remaining lifetime, including any jitter.
+func (e entry[V]) isDue(now time.Time, draw float64) bool {
+	if !e.eagerAt.IsZero() && e.eagerAt.Before(now) {
+		return true
+	}
+	return e.refreshScale > 0 && draw < math.Exp(-float64(e.expiresAt.Sub(now))/e.refreshScale)
+}
+
+// A failed refresh or stale retry should not start another refresh
+// on every hit while the cache is protecting the source.
+func (e entry[V]) withoutRefresh() entry[V] {
+	e.eagerAt = time.Time{}
+	e.refreshScale = 0
+	return e
 }
 
 // isFresh reports whether e can still be returned at time now.

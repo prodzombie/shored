@@ -54,7 +54,7 @@ func TestSharedLoadWithCompletionAndExpirationReady(t *testing.T) {
 	joined := make(chan struct{})
 	c := New[int](WithOnJoin(func() { close(joined) }))
 	r, loaderCtx := newRun[int](ctx, "answer", c.resolve(nil))
-	c.table.acquire(c.clock.Now(), r)
+	c.table.acquire(c.clock.Now(), r, 1)
 
 	type outcome struct {
 		value int
@@ -136,7 +136,7 @@ func TestLoadLifetimeEventFollowsSelectedOutcome(t *testing.T) {
 				},
 			}))
 			r, loaderCtx := newRun[int](ctx, "answer", c.resolve(nil))
-			c.table.acquire(c.clock.Now(), r)
+			c.table.acquire(c.clock.Now(), r, 1)
 			completed := make(chan loadResult[int], 1)
 			if tc.completed {
 				completed <- loadResult[int]{value: 42}

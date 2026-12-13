@@ -40,7 +40,7 @@
 - [ ] Evaluate buffered access recording and asynchronous eviction-policy maintenance
 - [ ] Benchmark synchronous versus asynchronous eviction-policy maintenance
 - [ ] Distributed second level (L2)
-- [ ] Probabilistic early refresh
+- [x] Probabilistic early refresh
 - [x] Cache-wide default TTL jitter
 
 ## Bounding local storage
@@ -73,6 +73,22 @@ TTL by up to 20%. A ten-minute TTL then lasts between eight and ten
 minutes. `Set` and `GetOrLoad` both accept `shored.WithTTLJitter(0)` to
 keep the full TTL for that write. Other per-call fractions replace the
 default. Jitter is off unless configured.
+
+## Refreshing before expiry
+
+Pass `shored.WithProbabilisticRefresh(1)` on each `GetOrLoad` to use
+[XFetch](https://cseweb.ucsd.edu/~avattani/papers/cache_stampede.pdf).
+A successful load records its duration. A fresh hit returns immediately
+and starts a background refresh with probability
+`exp(-remainingTTL / (beta * loadDuration))`. With beta 1 and a
+one-second load, the chance rises from about 5% with three seconds left
+to 37% with one second left. Jitter shortens the deadline first.
+
+Only one refresh can run for the key at a time. Its own options determine
+how the replacement refreshes. `WithRefreshAfter` can independently trigger
+the same refresh. A failed refresh leaves further attempts disabled on
+the retained value. Plain `Get` never starts a refresh. Explicit `Set`,
+instantaneous loads and invalid scales do not enable XFetch.
 
 ## Benchmarks
 

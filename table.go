@@ -12,6 +12,7 @@ type table[V any] struct {
 	mu      sync.RWMutex
 	entries map[string]entry[V]
 	runs    map[string]*run[V]
+	policy  *policy
 }
 
 // registration is the part of a run the table keeps track of. Unlike the
@@ -36,6 +37,12 @@ func newTable[V any]() *table[V] {
 }
 
 func (t *table[V]) get(key string) (entry[V], bool) {
+	if t.policy != nil {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.policy.touch(key)
+		return t.lookup(key)
+	}
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.lookup(key)
@@ -69,6 +76,9 @@ func (t *table[V]) set(key string, e entry[V]) {
 func (t *table[V]) remove(key string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.policy != nil {
+		t.policy.remove(key)
+	}
 	delete(t.entries, key)
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
@@ -208,5 +218,13 @@ func (t *table[V]) lookup(key string) (entry[V], bool) {
 // expire does not: it only changes when an existing value expires.
 // The caller must hold the lock.
 func (t *table[V]) store(key string, e entry[V]) {
+	if p := t.policy; p != nil && !p.touch(key) {
+		if p.order.Len() == p.capacity {
+			victim := p.order.Back().Value.(string)
+			p.remove(victim)
+			delete(t.entries, victim)
+		}
+		p.index[key] = p.order.PushFront(key)
+	}
 	t.entries[key] = e
 }

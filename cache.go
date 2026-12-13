@@ -113,6 +113,9 @@ func New[V any](opts ...Option) *Cache[V] {
 		opt(&cfg)
 	}
 	c := &Cache[V]{config: cfg, table: newTable[V](), done: make(chan struct{})}
+	if cfg.capacity > 0 {
+		c.table.policy = newPolicy(cfg.capacity)
+	}
 	c.emit.hold = c.hold
 	c.emit.release = c.leaveCall
 	return c

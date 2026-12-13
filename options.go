@@ -6,6 +6,7 @@ import "time"
 type Option func(*config)
 
 type config struct {
+	capacity            int
 	clock               Clock
 	defaultTTL          time.Duration
 	defaultTTLJitter    float64
@@ -24,6 +25,13 @@ type config struct {
 	// onFinish, if set, is called when a loader run has finished, after its
 	// result was stored or discarded. Only tests set it.
 	onFinish func()
+}
+
+// WithCapacity limits the number of local entries, including stale values.
+// Set always stores its value, evicting the least recently used entry when
+// full. The default and non-positive limits leave the cache unbounded.
+func WithCapacity(entries int) Option {
+	return func(cfg *config) { cfg.capacity = entries }
 }
 
 // WithClock makes the cache read the time from clock instead of the system clock.

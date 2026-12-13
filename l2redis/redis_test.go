@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -419,5 +421,51 @@ func TestRedisMalformedEntry(t *testing.T) {
 		if got, err := raw.Get(ctx, keys[0]).Result(); err != nil || got != data {
 			t.Errorf("replaced %q with %q, %v", data, got, err)
 		}
+	}
+}
+
+type countedReads struct {
+	*l2redis.Store
+	reads atomic.Int32
+}
+
+func (s *countedReads) Get(ctx context.Context, key string) (shored.L2Entry, bool, error) {
+	s.reads.Add(1)
+	return s.Store.Get(ctx, key)
+}
+
+func TestRedisConcurrentGet(t *testing.T) {
+	clients := server(t)
+	ctx := t.Context()
+	writer := l2redis.New(clients(), "shared-get")
+	if err := writer.Set(ctx, "k", shored.L2Entry{Value: []byte("42"), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	store := &countedReads{Store: l2redis.New(clients(), "shared-get")}
+	reader := cache[int](t, store)
+	const callers = 1000
+	var ready, finished sync.WaitGroup
+	start := make(chan struct{})
+	ready.Add(callers)
+	finished.Add(callers)
+	check := func() {
+		if v, ok, err := reader.Get(ctx, "k"); err != nil || !ok || v != 42 {
+			t.Errorf("Get = %d, %t, %v", v, ok, err)
+		}
+	}
+	for range callers {
+		go func() {
+			defer finished.Done()
+			ready.Done()
+			<-start
+			check()
+		}()
+	}
+	ready.Wait()
+	close(start)
+	finished.Wait()
+	check()
+	if n := store.reads.Load(); n != 1 {
+		t.Errorf("%d Redis lookups for %d callers and a local hit, want 1", n, callers)
 	}
 }

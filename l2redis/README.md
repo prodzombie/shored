@@ -86,8 +86,10 @@ Local capacity controls L1 admission. A versioned write can succeed in
 Redis even when TinyLFU rejects local residency. Local eviction does not
 invalidate the shared entry.
 
-Configure go-redis timeouts for the application. L2 operations can wait
-for network I/O. Failed reads act as misses, and a loader without a
+Configure go-redis timeouts for the application. A shared load's lifetime
+includes the lookup, source and publication. On timeout, Shored releases
+waiters and requests cancellation. A write already executed by Redis
+cannot be recalled. Failed reads act as misses, and a loader without a
 trustworthy starting version can only store locally. Failed writes leave
 the local result usable. A failed notification refresh leaves demand free
 to call the source with the usual fallback rules. `Events.L2Error` reports

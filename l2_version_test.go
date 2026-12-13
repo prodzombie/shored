@@ -106,3 +106,59 @@ func TestVersionedEarlyRefresh(t *testing.T) {
 		c.Close()
 	}
 }
+
+type slowPublication struct {
+	memoryStore
+	*gate
+}
+
+func (s *slowPublication) Set(ctx context.Context, key string, e shored.L2Entry) error {
+	s.once.Do(func() { close(s.started) })
+	select {
+	case <-s.release:
+		return s.memoryStore.Set(ctx, key, e)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+func (s *slowPublication) GetForLoad(ctx context.Context, key string) (shored.L2Entry, string, bool, error) {
+	e, ok, err := s.Get(ctx, key)
+	return e, "initial", ok, err
+}
+func (s *slowPublication) SetIfVersion(ctx context.Context, key string, e shored.L2Entry, v string) (bool, error) {
+	err := s.Set(ctx, key, e)
+	return err == nil, err
+}
+
+func TestL2PublicationRespectsLifetime(t *testing.T) {
+	for _, mode := range []string{"plain", "conditional"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			store := &slowPublication{gate: newGate()}
+			defer close(store.release)
+			var adapter shored.L2Store = store
+			if mode == "plain" {
+				adapter = struct{ shored.L2Store }{store}
+			}
+			clock := fakeclock.New(time.Unix(1, 0))
+			c, _, done := newLoggedCache(shored.WithClock(clock), shored.WithL2(adapter))
+			defer c.Close()
+			call := getOrLoadAsync(ctx, c, "k", func(context.Context) (int, error) { return 1, nil }, shored.WithLoadLifetime(time.Second))
+			receive(t, store.started, "publication")
+			if clock.Pending() != 1 {
+				t.Fatal("load lifetime stopped before publication returned")
+			}
+			clock.Advance(time.Second)
+			if got := receive(t, call, "timeout"); got.err != shored.ErrLoadTimeout {
+				t.Fatalf("caller got %+v", got)
+			}
+			receive(t, done, "write canceled")
+			if _, ok, err := c.Get(ctx, "k"); err != nil || ok {
+				t.Errorf("expired publication left a hit: %t, %v", ok, err)
+			}
+			if _, err := c.GetOrLoad(ctx, "k", failingLoader); err != errDatabaseDown {
+				t.Errorf("new caller joined expired run: %v", err)
+			}
+		})
+	}
+}

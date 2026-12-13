@@ -58,7 +58,7 @@ func (c *Cache[V]) coordinate(ctx context.Context, r *run[V], completed <-chan l
 		r.cancel()
 		now := c.clock.Now()
 		e, store := r.failureEntry(now)
-		c.table.complete(now, r, e, store, false)
+		c.table.complete(now, r, e, store)
 		r.release(loadResult[V]{err: ErrLoadTimeout})
 		c.emit.notify(c.emit.events.LoadLifetimeExpired, ctx, r.key)
 	}
@@ -82,16 +82,18 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 	// A refresh needs the version before calling the source, even
 	// though it already has a fresh value and ignores a shared hit.
 	_, versioned := c.l2.(VersionedL2Store)
+	var version string
 	if c.l2 != nil && (!r.eager || versioned) {
-		e, ok, err := c.readL2(ctx, r.key, &result.version, r.pending)
+		e, ok, err := c.readL2(ctx, r.key, &version, r.pending)
 		result.readErr = err
 		if ctx.Err() != nil {
 			result.err = ctx.Err()
 			returned = true
 			return
 		}
-		if ok && !r.eager {
-			result.value, result.remote = e.value, &e
+		// Decoding or waiting for a peer refresh can cross the deadline.
+		if ok && !r.eager && e.isFresh(c.clock.Now()) {
+			result.value, result.prepared = e.value, &e
 			returned = true
 			return
 		}
@@ -104,7 +106,27 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 	} else {
 		result.value, result.err = loader(ctx)
 	}
+	// Keep store I/O on the loader goroutine so the coordinator can
+	// still expire the run. Never send an unguarded write after a
+	// versioned lookup failed.
+	if result.err == nil && c.l2 != nil && (!versioned || version != "" && result.readErr == nil) {
+		if w := c.table.reserveWrite(r); w.done != nil {
+			e := c.loadedEntry(c.clock.Now(), result, r.cfg)
+			result.prepared = &e
+			var accepted bool
+			accepted, result.writeErr = c.writeL2(ctx, r.key, w, &e, version)
+			result.conflict = !accepted && result.writeErr == nil
+		}
+	}
 	returned = true
+}
+
+func (c *Cache[V]) loadedEntry(now time.Time, result loadResult[V], cfg callConfig) entry[V] {
+	e := c.newEntry(now, result.value, cfg)
+	if scale := float64(result.duration) * cfg.refreshBeta; scale > 0 && !math.IsInf(scale, 1) {
+		e.refreshScale = scale
+	}
+	return e
 }
 
 // timeout returns how long a caller waits for r under cfg: zero for no limit,
@@ -179,45 +201,23 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 	var e entry[V]
 	now := c.clock.Now()
 	store := result.err == nil
-	if result.remote != nil {
-		e = *result.remote
-		store = e.isFresh(now)
+	if result.prepared != nil {
+		e = *result.prepared
+		store = store && !result.conflict && (result.loaded || e.isFresh(now))
 	} else if store {
-		e = c.newEntry(now, result.value, r.cfg)
-		if scale := float64(result.duration) * r.cfg.refreshBeta; scale > 0 && !math.IsInf(scale, 1) {
-			e.refreshScale = scale
-		}
+		e = c.loadedEntry(now, result, r.cfg)
 	} else {
 		var zero V
 		result.value = zero
 		e, store = r.failureEntry(now)
 	}
-	share := result.loaded && result.err == nil
+	stored, background := c.table.complete(now, r, e, store)
 	if lifetime != nil {
 		lifetime.Stop()
-	}
-	var writeErr error
-	if _, versioned := c.l2.(VersionedL2Store); share && versioned {
-		share = false
-		if result.version != "" && result.readErr == nil {
-			if w := c.table.reserveWrite(r); w.done != nil {
-				var accepted bool
-				accepted, writeErr = c.writeL2(ctx, r.key, w, &e, result.version)
-				// An I/O error leaves the local result usable. A definite
-				// conflict means the store knows about a newer mutation.
-				store = accepted || writeErr != nil
-				now = c.clock.Now()
-			}
-		}
-	}
-	stored, background, w := c.table.complete(now, r, e, store, share)
-	if w.done != nil {
-		_, writeErr = c.writeL2(ctx, r.key, w, &e, "")
 	}
 	r.cancel()
 	c.unregisterLoader(r)
 	r.release(result)
-	c.emit.l2Error(ctx, r.key, "set", writeErr)
 	c.reportCompletion(ctx, r, result, stored, background)
 }
 
@@ -225,6 +225,7 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 // delay them. It reports what the loader did, even after an expiration.
 func (c *Cache[V]) reportCompletion(ctx context.Context, r *run[V], result loadResult[V], stored, background bool) {
 	c.emit.l2Error(ctx, r.key, "get", result.readErr)
+	c.emit.l2Error(ctx, r.key, "set", result.writeErr)
 	if result.loaded && result.err != nil {
 		c.emit.loadError(ctx, r.key, result.err, background)
 	} else if result.loaded {

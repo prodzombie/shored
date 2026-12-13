@@ -1,6 +1,7 @@
 """Collect paired Go benchmark samples and summarize their time ratios."""
 
 import subprocess
+import sys
 import tempfile
 from statistics import median
 
@@ -59,8 +60,54 @@ def summary(control, candidate):
     ratios = sorted(b / a for a, b in zip(control, candidate))
     return median(ratios), ratios[2], ratios[9]
 
+
+def report(lines):
+    samples = {}
+    for (block, cpu, name, n), line in zip(plan(), lines, strict=True):
+        number, raw = line.split("\t", 1)
+        if int(number) != block + 1:
+            raise ValueError(f"expected block {block + 1}, got {number}")
+        samples.setdefault((cpu, name), []).append(sample(raw, name, cpu, n))
+
+    output = ["# Paired benchmark results", "",
+              "Each row summarizes 12 blocks. Lower time ratios are faster.",
+              "The interval uses the third and tenth ordered ratios.",
+              "See the [workloads and interpretation](README.md) for units and limits."]
+    for prefix, variants, _ in workloads():
+        metrics = ["B/op", "allocs/op"]
+        if prefix == "Load":
+            metrics += ["peak-loads/op"]
+        elif prefix.startswith("Policy"):
+            metrics += ["batches/op", "drops/op"]
+            if prefix.startswith("PolicyReplay"):
+                metrics += ["hits/op", "loads/op"]
+        header = ["Go CPUs", "Variant", "ns/op", "Time ratio [interval]"] + metrics
+        output += ["", "## " + prefix.strip("/").replace("/", " / "), "",
+                   "| " + " | ".join(header) + " |",
+                   "|" + " --- |" * len(header)]
+        for cpu in (1, 2):
+            for variant in variants:
+                rows = samples[cpu, prefix + variant]
+                times = [r["ns/op"] for r in rows]
+                if variant == variants[0]:
+                    control = times
+                    ratio = "control"
+                else:
+                    mid, low, high = summary(control, times)
+                    ratio = f"{mid:.2f} [{low:.2f}, {high:.2f}]"
+                values = [f"{median(r[m] for r in rows):g}" for m in metrics]
+                cells = [str(cpu), variant, f"{median(times):,.1f}", ratio] + values
+                output.append("| " + " | ".join(cells) + " |")
+    return "\n".join(output)
+
+
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as directory:
-        binary = directory + "/shored.test"
-        subprocess.run(["go", "test", "-c", "-o", binary, "."], check=True)
-        collect(binary)
+    if sys.argv[1:] == ["report"]:
+        print(report(sys.stdin))
+    elif sys.argv[1:] == ["collect"]:
+        with tempfile.TemporaryDirectory() as directory:
+            binary = directory + "/shored.test"
+            subprocess.run(["go", "test", "-c", "-o", binary, "."], check=True)
+            collect(binary)
+    else:
+        sys.exit("usage: python3 compare.py collect | report")

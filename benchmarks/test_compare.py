@@ -30,3 +30,17 @@ class Comparisons(unittest.TestCase):
         self.assertEqual(compare.summary(control, other), (6.5, 3, 10))
         with self.assertRaises(ValueError):
             compare.summary(control, other[:-1])
+
+    def test_complete_plan(self):
+        lines = []
+        for block, cpu, name, n in compare.plan():
+            suffix = "" if cpu == 1 else "-2"
+            lines.append(f"{block + 1}\tBenchmark{name}{suffix} {n} 31 ns/op "
+                         "0 B/op 0 allocs/op 2 peak-loads/op 0 drops/op "
+                         "1 batches/op 200 hits/op 184 loads/op 384 requests/op")
+        self.assertEqual(len(lines), 624)
+        report = compare.report(lines)
+        self.assertIn("1.00 [1.00, 1.00]", report)
+        for incomplete in [lines[:-1], lines[1:], lines + lines[:1]]:
+            with self.assertRaises(ValueError):
+                compare.report(incomplete)

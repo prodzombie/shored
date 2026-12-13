@@ -2,6 +2,7 @@ package shored
 
 import (
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -28,6 +29,8 @@ type accessRecord struct {
 type bufferedPolicy struct {
 	table            *table[int]
 	records          chan accessRecord
+	drop             bool
+	dropped          atomic.Int64
 	done             chan struct{}
 	applied, batches int // read only after drain
 }
@@ -43,7 +46,15 @@ func (b *bufferedPolicy) get(key string) (entry[int], bool) {
 	e, ok := b.table.lookup(key)
 	record := accessRecord{key, b.table.policy.index[key]}
 	b.table.mu.RUnlock()
-	b.records <- record
+	if b.drop {
+		select {
+		case b.records <- record:
+		default:
+			b.dropped.Add(1)
+		}
+	} else {
+		b.records <- record
+	}
 	return e, ok
 }
 
@@ -136,5 +147,25 @@ func TestBufferedPolicyReplacement(t *testing.T) {
 		if got := table.policy.freq.estimate("a"); got != 1 {
 			t.Errorf("frequency(a) = %d, want 1", got)
 		}
+	}
+}
+
+func TestBufferedPolicyFullQueue(t *testing.T) {
+	table := policyFixture(2, "a", "b")
+	recorder := &bufferedPolicy{table: table, records: make(chan accessRecord, 1), done: make(chan struct{}), drop: true}
+	recorder.get("a")
+	if e, ok := recorder.get("b"); !ok || e.value != 1 {
+		t.Errorf("overloaded read = %d, %t", e.value, ok)
+	}
+	go recorder.run()
+	recorder.drain()
+	if recorder.applied != 1 || recorder.dropped.Load() != 1 {
+		t.Fatalf("applied %d, dropped %d", recorder.applied, recorder.dropped.Load())
+	}
+	if got := table.policy.order.Front().Value.(*resident).key; got != "a" {
+		t.Errorf("expected only a to move, got %q", got)
+	}
+	if len(table.entries) != 2 {
+		t.Fatal("dropped access changed residency")
 	}
 }

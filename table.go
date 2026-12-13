@@ -77,6 +77,12 @@ func (t *table[V]) set(key string, e entry[V]) {
 func (t *table[V]) remove(key string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.discard(key)
+}
+
+// Deletion and eviction both retire the entry and prevent a pending
+// refresh or stale fallback from putting it back. The caller holds mu.
+func (t *table[V]) discard(key string) {
 	if t.policy != nil {
 		t.policy.remove(key)
 	}
@@ -223,8 +229,7 @@ func (t *table[V]) store(key string, e entry[V]) {
 	if p := t.policy; p != nil && !p.touch(key) {
 		if p.order.Len() == p.capacity {
 			victim := p.order.Back().Value.(string)
-			p.remove(victim)
-			delete(t.entries, victim)
+			t.discard(victim)
 		}
 		p.index[key] = p.order.PushFront(key)
 	}

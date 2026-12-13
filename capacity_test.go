@@ -77,6 +77,32 @@ func TestTinyLFUAdmission(t *testing.T) {
 	}
 }
 
+func TestEvictionSupersedesRefresh(t *testing.T) {
+	ctx := context.Background()
+	clock := fakeclock.New(time.Unix(0, 0))
+	c, log, finished := newLoggedCache(shored.WithCapacity(1), shored.WithClock(clock))
+	if err := c.Set(ctx, "old", 1, shored.WithRefreshAfter(0.5)); err != nil {
+		t.Fatal(err)
+	}
+	g := newGate()
+	clock.Advance(20 * time.Second)
+	if v, err := c.GetOrLoad(ctx, "old", g.loader(2, nil)); err != nil || v != 1 {
+		t.Fatalf("GetOrLoad = (%d, %v), want 1", v, err)
+	}
+	receive(t, g.started, "refresh to begin")
+	if err := c.Set(ctx, "new", 3); err != nil {
+		t.Fatal(err)
+	}
+	close(g.release)
+	receive(t, finished, "refresh to finish")
+	if v, ok, err := c.Get(ctx, "new"); err != nil || !ok || v != 3 {
+		t.Fatalf("replacement after refresh = (%d, %t, %v), want 3", v, ok, err)
+	}
+	if got := log.only("Set"); len(got) != 2 {
+		t.Fatalf("Set events = %v, want only old and new", got)
+	}
+}
+
 func TestSetAtCapacityEvictsLeastRecentlyUsed(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int](shored.WithCapacity(2))

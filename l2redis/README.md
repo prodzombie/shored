@@ -24,6 +24,7 @@ func main() {
     defer client.Close()
     c := shored.New[string](
         shored.WithL2(l2redis.New(client, "catalog-v1")),
+        shored.WithBackplaneRefreshLimit(16),
         shored.WithEvents(shored.Events{
             L2Error: func(_ context.Context, key string, err error) {
                 log.Printf("shared cache %q: %v", key, err)
@@ -71,9 +72,23 @@ travels on the channel. The receiving cache applies each message locally.
 
 | Message | Effect on a peer |
 | --- | --- |
-| Set or successful conditional write | Supersede any old load. If the key is resident, mark it stale immediately and fetch the replacement in the background. Readers can join the fetch. Updates during a fetch request one more read. |
+| Set or successful conditional write | Supersede the old load. Mark a resident key stale immediately. Start a background read if a slot is free. Readers can join that read. |
 | Expire | Mark a resident value stale. Its original maximum age still limits fallback. |
 | Delete | Drop the resident value and fallback. |
+
+Each cache has 16 background refresh slots by default. A burst of writes
+to a key already being refreshed requests one follow-up read in the
+same slot. With all slots busy, the listener continues processing
+messages. Other changed keys stay stale until demand or another update.
+There is no queue of deferred refreshes. A key absent from L1 never
+triggers a background read.
+
+Set `shored.WithBackplaneRefreshLimit(n)` to change this limit. Zero or
+a negative number keeps invalidation active and leaves every replacement
+to demand. The limit covers only reads triggered by peer notifications.
+Direct requests, source loads and early refreshes have their own
+lifetimes and can use additional connections. The [burst measurements](../benchmarks/README.md#limiting-backplane-refreshes)
+show how much work moves to callers when updated keys are reused.
 
 [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/) provides
 at-most-once delivery. A disconnected node can serve an old copy until

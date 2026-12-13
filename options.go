@@ -133,6 +133,7 @@ func WithRefreshAfter(threshold float64) CallOption {
 // On each fresh GetOrLoad hit the chance of a background refresh is
 // exp(-remainingTTL / (beta * previousLoadTime)). A larger beta starts
 // refreshes earlier. Set and instantaneous loads have no measured cost.
+// A non-positive or non-finite product disables probabilistic refresh.
 // A fixed WithRefreshAfter threshold can also trigger the same refresh.
 func WithProbabilisticRefresh(beta float64) CallOption {
 	return func(cfg *callConfig) { cfg.refreshBeta = beta }

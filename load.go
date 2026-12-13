@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -167,8 +168,8 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 	store := result.err == nil
 	if store {
 		e = c.newEntry(now, result.value, r.cfg)
-		if result.duration > 0 {
-			e.refreshScale = float64(result.duration) * r.cfg.refreshBeta
+		if scale := float64(result.duration) * r.cfg.refreshBeta; scale > 0 && !math.IsInf(scale, 1) {
+			e.refreshScale = scale
 		}
 	} else {
 		var zero V

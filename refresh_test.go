@@ -2,6 +2,7 @@ package shored_test
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -39,6 +40,46 @@ func TestFailedProbabilisticRefreshStopsRetrying(t *testing.T) {
 			}
 			if got := log.only("Refresh"); len(got) != 1 {
 				t.Errorf("refreshes = %v, want exactly one", got)
+			}
+		})
+	}
+}
+
+func TestProbabilisticRefreshRequiresFiniteCost(t *testing.T) {
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name string
+		beta float64
+		cost time.Duration
+	}{
+		{"instant", 1, 0},
+		{"disabled", 0, time.Second},
+		{"negative", -1, time.Second},
+		{"NaN", math.NaN(), time.Second},
+		{"infinite", math.Inf(1), time.Second},
+		{"overflow", math.MaxFloat64, time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			clock := fakeclock.New(time.Unix(0, 0))
+			c := shored.New[int](shored.WithClock(clock), shored.WithRand(func() float64 {
+				t.Error("drew a random number without a usable load cost")
+				return 0
+			}))
+			defer func() { c.Close(); <-c.Done() }()
+			if err := c.Set(ctx, "set", 1, shored.WithProbabilisticRefresh(1)); err != nil {
+				t.Fatal(err)
+			}
+			loader := func(context.Context) (int, error) {
+				clock.Advance(tt.cost)
+				return 1, nil
+			}
+			if _, err := c.GetOrLoad(ctx, "loaded", loader, shored.WithProbabilisticRefresh(tt.beta)); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"set", "loaded"} {
+				if v, err := c.GetOrLoad(ctx, key, failingLoader); err != nil || v != 1 {
+					t.Errorf("GetOrLoad(%q) = (%d, %v), want 1", key, v, err)
+				}
 			}
 		})
 	}

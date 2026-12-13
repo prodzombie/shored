@@ -120,23 +120,10 @@ type syncRead[V any] struct {
 
 func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V], slots <-chan struct{}) {
 	defer c.leaveCall()
-	s := &p.read
-	var failure error
-	for {
-		var version string
-		e, ok, err := c.readForPromotion(ctx, key, &version)
-		if err != nil {
-			// Never authorize a write with a partial response. Report
-			// failure after releasing waiters, so hooks can read the key.
-			failure = err
-			version = ""
-		}
-		if !c.table.finishPromotion(c.clock.Now(), key, p, e, ok) {
-			s.entry, s.found, s.version = e, ok, version
-			break
-		}
-	}
-	<-slots
-	close(s.done)
-	c.emit.l2Error(ctx, key, "get", failure)
+	c.promote(ctx, key, p, func(err error) {
+		<-slots
+		close(p.read.done)
+		// Release waiters before reporting so hooks can read the key.
+		c.emit.l2Error(ctx, key, "get", err)
+	})
 }

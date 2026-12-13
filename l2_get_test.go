@@ -4,6 +4,7 @@ package shored_test
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -207,6 +208,10 @@ func TestSharedReadPanic(t *testing.T) {
 	checkInterruptedRead(t, func() { panic("store unavailable") }, "store unavailable")
 }
 
+func TestSharedReadGoexit(t *testing.T) {
+	checkInterruptedRead(t, runtime.Goexit, "exited without returning")
+}
+
 func checkInterruptedRead(t *testing.T, interrupt func(), want string) {
 	t.Helper()
 	for _, mode := range []string{"demand", "peer"} {
@@ -216,9 +221,12 @@ func checkInterruptedRead(t *testing.T, interrupt func(), want string) {
 				store := &interruptedRead{&blockedRead{memoryStore: &memoryStore{}, gate: newGate()}, interrupt}
 				bus := &notifiedStore{L2Store: store}
 				reports := make(chan error, 4)
-				c := shored.New[int](shored.WithL2(bus), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
-					L2Error: func(_ context.Context, _ string, err error) { reports <- err },
-				}))
+				c := shored.New[int](
+					shored.WithL2(bus), shored.WithBackplaneRefreshLimit(1), shored.WithSyncEvents(),
+					shored.WithEvents(shored.Events{
+						L2Error: func(_ context.Context, _ string, err error) { reports <- err },
+					}),
+				)
 				defer c.Close()
 				if mode == "peer" {
 					if err := c.Set(ctx, "k", 1); err != nil {
@@ -238,6 +246,13 @@ func checkInterruptedRead(t *testing.T, interrupt func(), want string) {
 				}
 				if err := store.Set(ctx, "k", shored.L2Entry{Value: []byte("9"), ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
 					t.Fatal(err)
+				}
+				if mode == "peer" {
+					bus.notify(t, "k", shored.L2Set)
+					synctest.Wait()
+					if store.reads.Load() != 2 {
+						t.Fatal("next notification could not reuse the slot")
+					}
 				}
 				if v, ok, err := c.Get(ctx, "k"); err != nil || !ok || v != 9 || store.reads.Load() != 2 {
 					t.Errorf("retry = %d, %t, %v, reads = %d", v, ok, err, store.reads.Load())

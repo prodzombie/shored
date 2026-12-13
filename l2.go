@@ -101,24 +101,50 @@ func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
 func (c *Cache[V]) fetchForGet(ctx context.Context, key string, p *promotion[V]) {
 	defer c.leaveCall()
 	defer p.cancel()
-	e, ok, err := c.readForPromotion(ctx, key, nil)
-	c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
-	p.read.entry, p.read.found = e, ok
-	if err != nil && !errors.Is(err, ctx.Err()) {
-		c.emit.l2Error(ctx, key, "get", err)
-	}
-	close(p.read.done)
+	defer close(p.read.done)
+	c.promote(ctx, key, p, func(err error) {
+		if err != nil && !errors.Is(err, ctx.Err()) {
+			c.emit.l2Error(ctx, key, "get", err)
+		}
+	})
 }
 
-// Store code and custom JSON decoders run on a goroutine the callers
-// cannot recover from. Treat a panic like a failed lookup.
-func (c *Cache[V]) readForPromotion(ctx context.Context, key string, version *string) (e entry[V], ok bool, err error) {
+// A store or JSON decoder can panic or call runtime.Goexit on this
+// goroutine. In either case retire the read and release its waiters.
+func (c *Cache[V]) promote(ctx context.Context, key string, p *promotion[V], complete func(error)) {
+	var failure error
+	var reading bool
 	defer func() {
-		if cause := recover(); cause != nil {
-			err = fmt.Errorf("read panicked: %v", cause)
+		if reading {
+			c.table.abandonPromotion(key, p)
+			if cause := recover(); cause != nil {
+				failure = fmt.Errorf("read panicked: %v", cause)
+			} else {
+				failure = errors.New("read exited without returning")
+			}
 		}
+		complete(failure)
 	}()
-	return c.readL2(ctx, key, version, nil)
+
+	for {
+		var version string
+		var dest *string
+		if p.fromPeer() {
+			// A loader can join a peer refresh and use its version.
+			dest = &version
+		}
+		reading = true
+		e, ok, err := c.readL2(ctx, key, dest, nil)
+		reading = false
+		if err != nil {
+			failure = err
+			version = "" // A partial response cannot authorize a write.
+		}
+		if !c.table.finishPromotion(c.clock.Now(), key, p, e, ok) {
+			p.read.entry, p.read.found, p.read.version = e, ok, version
+			return
+		}
+	}
 }
 
 func (c *Cache[V]) readL2(ctx context.Context, key string, version *string, pending *syncRead[V]) (entry[V], bool, error) {

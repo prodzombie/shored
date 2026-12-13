@@ -33,14 +33,17 @@ func (p *policy) admit(key string) bool {
 // non-resident keys. A collision in one row cannot inflate the minimum
 // unless the other rows also overestimate the frequency.
 type sketch struct {
-	seed maphash.Seed
-	rows [4][]uint8
+	seed    maphash.Seed
+	rows    [4][]uint8
+	samples int
+	window  int
 }
 
 func newSketch(capacity int) sketch {
 	// Round up to a power of two, limiting the sketch to 4 MiB.
-	width := 1 << bits.Len(uint(min(max(capacity, 256), 1<<20)-1))
-	s := sketch{seed: maphash.MakeSeed()}
+	size := min(capacity, 1<<20)
+	width := 1 << bits.Len(uint(max(size, 256)-1))
+	s := sketch{seed: maphash.MakeSeed(), window: max(64, 10*size)}
 	for i := range s.rows {
 		s.rows[i] = make([]uint8, width)
 	}
@@ -55,6 +58,15 @@ func (s *sketch) record(key string) {
 			row[i]++
 		}
 		h = bits.RotateLeft64(h, 16)
+	}
+	s.samples++
+	if s.samples == s.window {
+		for _, row := range s.rows {
+			for i := range row {
+				row[i] >>= 1
+			}
+		}
+		s.samples /= 2
 	}
 }
 

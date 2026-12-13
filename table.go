@@ -14,6 +14,7 @@ type table[V any] struct {
 	runs       map[string]*run[V]
 	policy     *policy
 	promotions map[string]*promotion
+	writes     map[string]chan struct{}
 }
 
 // registration is the part of a run the table keeps track of. Unlike the
@@ -89,20 +90,22 @@ func (t *table[V]) finishPromotion(now time.Time, key string, p *promotion, e en
 }
 
 // set stores e for key, superseding any run in progress for key.
-func (t *table[V]) set(now time.Time, key string, e entry[V]) {
+func (t *table[V]) set(now time.Time, key string, e entry[V]) publication {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.store(now, key, e, true)
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
 	}
+	return t.enqueue(key)
 }
 
 // remove deletes the entry for key, superseding any run in progress for key.
-func (t *table[V]) remove(key string) {
+func (t *table[V]) remove(key string) publication {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.discard(key)
+	return t.enqueue(key)
 }
 
 // Deletion and eviction both retire the entry and prevent a pending
@@ -120,7 +123,7 @@ func (t *table[V]) discard(key string) {
 
 // expire makes the entry for key stale while keeping its max age,
 // and supersedes any run in progress for key.
-func (t *table[V]) expire(key string) {
+func (t *table[V]) expire(key string) publication {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.promotions, key)
@@ -136,6 +139,7 @@ func (t *table[V]) expire(key string) {
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
 	}
+	return t.enqueue(key)
 }
 
 // acquire returns the value for fresh's key if it is fresh at now. Otherwise
@@ -197,17 +201,46 @@ func (t *table[V]) leave(r *run[V]) (abandoned bool) {
 //
 // Storing the value and removing the run must be one step: a caller arriving
 // in between would find neither and call the loader again.
-func (t *table[V]) complete(now time.Time, r *run[V], e entry[V], store bool) (stored, background bool) {
+func (t *table[V]) complete(now time.Time, r *run[V], e entry[V], store, share bool) (stored, background bool, write publication) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	background = r.reg.waiters == 0
 	stored = store && !r.reg.superseded && t.store(now, r.key, e, false)
+	if stored && share {
+		write = t.enqueue(r.key)
+	}
 	// A run that was abandoned may finish after a newer run started for the
 	// same key: only remove the registration if it is still r's.
 	if t.runs[r.key] == r {
 		delete(t.runs, r.key)
 	}
-	return stored, background
+	return stored, background, write
+}
+
+// Reserve the next write while the local mutation is still under the
+// table lock. Only the tail of each busy key is retained. The actual
+// store calls and any wait for a predecessor happen outside the lock.
+type publication struct {
+	previous <-chan struct{}
+	done     chan struct{}
+}
+
+func (t *table[V]) enqueue(key string) publication {
+	if t.writes == nil {
+		return publication{}
+	}
+	w := publication{previous: t.writes[key], done: make(chan struct{})}
+	t.writes[key] = w.done
+	return w
+}
+
+func (t *table[V]) published(key string, w publication) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.writes[key] == w.done {
+		delete(t.writes, key)
+	}
+	close(w.done)
 }
 
 // isBackground reports whether a late loader return should be reported as a

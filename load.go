@@ -58,7 +58,7 @@ func (c *Cache[V]) coordinate(ctx context.Context, r *run[V], completed <-chan l
 		r.cancel()
 		now := c.clock.Now()
 		e, store := r.failureEntry(now)
-		c.table.complete(now, r, e, store)
+		c.table.complete(now, r, e, store, false)
 		r.release(loadResult[V]{err: ErrLoadTimeout})
 		c.emit.notify(c.emit.events.LoadLifetimeExpired, ctx, r.key)
 	}
@@ -185,13 +185,14 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 		result.value = zero
 		e, store = r.failureEntry(now)
 	}
-	stored, background := c.table.complete(now, r, e, store)
+	share := result.err == nil && result.remote == nil
+	stored, background, w := c.table.complete(now, r, e, store, share)
 	if lifetime != nil {
 		lifetime.Stop()
 	}
 	var writeErr error
-	if stored && result.err == nil && result.remote == nil && c.l2 != nil {
-		writeErr = c.writeL2(ctx, r.key, e)
+	if w.done != nil {
+		writeErr = c.publish(ctx, r.key, w, &e)
 	}
 	r.cancel()
 	c.unregisterLoader(r)

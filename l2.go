@@ -28,7 +28,14 @@ func WithL2(store L2Store) Option {
 	return func(cfg *config) { cfg.l2 = store }
 }
 
-func (c *Cache[V]) writeL2(ctx context.Context, key string, e entry[V]) error {
+func (c *Cache[V]) publish(ctx context.Context, key string, w publication, e *entry[V]) error {
+	if w.previous != nil {
+		<-w.previous
+	}
+	defer c.table.published(key, w)
+	if e == nil {
+		return c.l2.Delete(ctx, key)
+	}
 	data, err := json.Marshal(e.value)
 	if err != nil {
 		return err

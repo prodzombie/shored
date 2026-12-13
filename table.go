@@ -53,31 +53,28 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 	return t.lookup(key)
 }
 
-// A Get has no run to supersede. Concurrent remote reads share a token
-// until a mutation removes it. No history is kept for idle keys.
+// One in-flight L2 read per key. A mutation retires the registration
+// without changing the answer for callers already waiting on it.
 type promotion[V any] struct {
-	readers int
-	pending *syncRead[V]
-	retry   bool
+	read  syncRead[V]
+	peer  bool // Only a peer refresh can supply a loader's version.
+	retry bool
 }
 
-func (t *table[V]) beginPromotion(key string) *promotion[V] {
+func (t *table[V]) beginPromotion(key string) (*promotion[V], bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if p := t.promotions[key]; p != nil {
-		if p.pending == nil {
-			p.readers++
-		}
-		return p
+		return p, false
 	}
-	return t.newPromotion(key)
+	return t.newPromotion(key), true
 }
 
 func (t *table[V]) newPromotion(key string) *promotion[V] {
 	if t.promotions == nil {
 		t.promotions = make(map[string]*promotion[V])
 	}
-	p := &promotion[V]{readers: 1}
+	p := &promotion[V]{read: syncRead[V]{done: make(chan struct{})}}
 	t.promotions[key] = p
 	return p
 }
@@ -94,10 +91,7 @@ func (t *table[V]) finishPromotion(now time.Time, key string, p *promotion[V], e
 		p.retry = false
 		return true
 	}
-	p.readers--
-	if p.readers == 0 {
-		delete(t.promotions, key)
-	}
+	delete(t.promotions, key)
 	if found && e.isFresh(now) {
 		if old, ok := t.entries[key]; !ok || !old.isFresh(now) {
 			t.store(now, key, e, false)
@@ -193,8 +187,8 @@ func (t *table[V]) acquire(now time.Time, fresh *run[V], draw float64) (value V,
 		return value, false, r, false
 	}
 	fresh.asLoadOver(e, found)
-	if p := t.promotions[key]; p != nil {
-		fresh.pending = p.pending
+	if p := t.promotions[key]; p != nil && p.peer {
+		fresh.pending = &p.read
 	}
 	fresh.reg.waiters = 1
 	t.runs[key] = fresh

@@ -72,6 +72,20 @@ func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *en
 	return true, c.l2.Set(ctx, key, remote)
 }
 
+func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
+	p, owner := c.table.beginPromotion(key)
+	if !owner {
+		e, ok, _ := c.readL2(ctx, key, nil, &p.read)
+		return e, ok
+	}
+	e, ok, err := c.readL2(ctx, key, nil, nil)
+	c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
+	p.read.entry, p.read.found = e, ok
+	close(p.read.done)
+	c.emit.l2Error(ctx, key, "get", err)
+	return e, ok
+}
+
 func (c *Cache[V]) readL2(ctx context.Context, key string, version *string, pending *syncRead[V]) (entry[V], bool, error) {
 	if pending != nil {
 		select {

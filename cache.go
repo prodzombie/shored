@@ -190,13 +190,7 @@ func (c *Cache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 	defer c.leaveCall()
 	e, ok := c.table.get(key)
 	if c.l2 != nil && (!ok || !e.isFresh(c.clock.Now())) {
-		p := c.table.beginPromotion(key)
-		var err error
-		e, ok, err = c.readL2(ctx, key, nil, p.pending)
-		if p.pending == nil {
-			c.table.finishPromotion(c.clock.Now(), key, p, e, ok)
-		}
-		c.emit.l2Error(ctx, key, "get", err)
+		e, ok = c.getL2(ctx, key)
 	}
 	if !ok || !e.isFresh(c.clock.Now()) {
 		c.emit.miss(ctx, key)

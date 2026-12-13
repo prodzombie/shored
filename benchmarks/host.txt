@@ -1,0 +1,20 @@
+Source revision d82aa1d2d620f08401880ced8d68cd091a6724bd
+go version go1.27.4 linux/amd64
+Python 3.12.3
+Linux 6.8.0-147-generic x86_64
+model name	: AMD EPYC 9354P 32-Core Processor
+Logical CPUs 2
+Shared cgroup cpu.max 150000 100000
+Power governor unavailable
+Start
+2026-12-13 08:42:13 UTC
+load averages 1.57 1.84 1.35
+nr_periods 5279008
+nr_throttled 131760
+throttled_usec 4554744048
+End
+2026-12-13 08:44:45 UTC
+load averages 2.47 2.17 1.56
+nr_periods 5280529
+nr_throttled 132245
+throttled_usec 4571745539

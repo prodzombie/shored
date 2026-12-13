@@ -41,7 +41,15 @@
 - [ ] Benchmark synchronous versus asynchronous eviction-policy maintenance
 - [ ] Distributed second level (L2)
 - [ ] Probabilistic early refresh
-- [ ] Cache-wide default TTL jitter
+- [x] Cache-wide default TTL jitter
+
+## Spreading expiration
+
+Pass `shored.WithDefaultTTLJitter(0.2)` to `New` to shorten each stored
+TTL by up to 20%. A ten-minute TTL then lasts between eight and ten
+minutes. `Set` and `GetOrLoad` both accept `shored.WithTTLJitter(0)` to
+keep the full TTL for that write. Other per-call fractions replace the
+default. Jitter is off unless configured.
 
 ## Benchmarks
 

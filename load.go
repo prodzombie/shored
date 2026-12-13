@@ -12,11 +12,6 @@ import (
 // with ctx on its own goroutine and, if r's lifetime is limited, starts that
 // timer first. It does not wait for the result.
 func (c *Cache[V]) start(ctx context.Context, r *run[V], loader Loader[V]) {
-	original := loader
-	loader = func(ctx context.Context) (V, error) {
-		defer c.unregisterLoader(r)
-		return original(ctx)
-	}
 	c.hold()
 	if r.cfg.loadLifetime == 0 {
 		go func() {
@@ -45,6 +40,7 @@ func (c *Cache[V]) startLoader(ctx context.Context, r *run[V], loader Loader[V])
 			case <-r.done:
 				// Expiration already settled the run. The loader still reports
 				// its own outcome when it eventually returns.
+				c.unregisterLoader(r)
 				c.reportCompletion(ctx, r, result.err, false, c.table.isBackground(r))
 			}
 		})
@@ -75,7 +71,6 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 	var result loadResult[V]
 	returned := false
 	defer func() {
-		r.cancel()
 		if p := recover(); p != nil {
 			result.err = fmt.Errorf("shored: loader panicked: %v", p)
 		} else if !returned {
@@ -180,6 +175,11 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 	if lifetime != nil {
 		lifetime.Stop()
 	}
+	if stored && result.err == nil && c.l2 != nil {
+		c.writeL2(ctx, r.key, e)
+	}
+	r.cancel()
+	c.unregisterLoader(r)
 	r.release(result)
 	c.reportCompletion(ctx, r, result.err, stored, background)
 }

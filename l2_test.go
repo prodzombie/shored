@@ -26,7 +26,10 @@ func (s *memoryStore) Get(_ context.Context, key string) (shored.L2Entry, bool, 
 	return e, ok, nil
 }
 
-func (s *memoryStore) Set(_ context.Context, key string, e shored.L2Entry) error {
+func (s *memoryStore) Set(ctx context.Context, key string, e shored.L2Entry) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.entries == nil {
@@ -41,6 +44,32 @@ func (s *memoryStore) Delete(_ context.Context, key string) error {
 	defer s.mu.Unlock()
 	delete(s.entries, key)
 	return nil
+}
+
+func TestL2PublishesOnlyCurrentLoads(t *testing.T) {
+	ctx := context.Background()
+	store := &memoryStore{}
+	writer := shored.New[int](shored.WithL2(store))
+	for _, key := range []string{"loaded", "superseded"} {
+		g := newGate()
+		result := getOrLoadAsync(ctx, writer, key, g.loader(42, nil))
+		receive(t, g.started, "loader")
+		want := 42
+		if key == "superseded" {
+			want = 7
+			if err := writer.Set(ctx, key, want); err != nil {
+				t.Fatal(err)
+			}
+		}
+		close(g.release)
+		if got := receive(t, result, "loader result"); got.err != nil || got.value != 42 {
+			t.Errorf("%s caller got %+v, want 42", key, got)
+		}
+		peer := shored.New[int](shored.WithL2(store))
+		if v, ok, err := peer.Get(ctx, key); err != nil || !ok || v != want {
+			t.Errorf("peer Get(%q) = (%d, %t, %v), want %d", key, v, ok, err, want)
+		}
+	}
 }
 
 func TestL2PromotionKeepsDeadline(t *testing.T) {

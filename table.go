@@ -42,6 +42,7 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 	if t.policy != nil {
 		t.mu.Lock()
 		defer t.mu.Unlock()
+		t.policy.freq.record(key)
 		t.policy.touch(key)
 		return t.lookup(key)
 	}
@@ -165,6 +166,9 @@ func (t *table[V]) complete(r *run[V], e entry[V], store bool) (stored, backgrou
 	defer t.mu.Unlock()
 	background = r.reg.waiters == 0
 	stored = store && !r.reg.superseded
+	if stored && t.policy != nil {
+		stored = t.policy.admit(r.key)
+	}
 	if stored {
 		t.store(r.key, e)
 	}

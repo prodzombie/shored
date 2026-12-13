@@ -43,6 +43,40 @@ func TestGetOrLoadHitKeepsEntryRecent(t *testing.T) {
 	}
 }
 
+func TestTinyLFUAdmission(t *testing.T) {
+	ctx := context.Background()
+	c, log, finished := newLoggedCache(shored.WithCapacity(1))
+	if err := c.Set(ctx, "resident", 1); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if _, ok, err := c.Get(ctx, "resident"); err != nil || !ok {
+			t.Fatalf("Get resident = (hit %t, %v)", ok, err)
+		}
+	}
+	for n := 1; n <= 4; n++ {
+		v, err := c.GetOrLoad(ctx, "candidate", func(context.Context) (int, error) {
+			return n, nil
+		})
+		if err != nil || v != n {
+			t.Fatalf("request %d returned (%d, %v), want its load result", n, v, err)
+		}
+		receive(t, finished, "load events")
+		if got := log.only("Set"); n < 4 && len(got) != 1 {
+			t.Fatalf("request %d admitted too soon: %v", n, got)
+		}
+	}
+	if got := log.only("Set"); len(got) != 2 || got[1] != "Set candidate" {
+		t.Fatalf("Set events = %v, want only the initial write and the fourth load", got)
+	}
+	if v, ok, err := c.Get(ctx, "candidate"); err != nil || !ok || v != 4 {
+		t.Fatalf("candidate = (%d, %t, %v), want 4", v, ok, err)
+	}
+	if _, ok, err := c.Get(ctx, "resident"); err != nil || ok {
+		t.Fatalf("resident = (hit %t, %v), want miss", ok, err)
+	}
+}
+
 func TestSetAtCapacityEvictsLeastRecentlyUsed(t *testing.T) {
 	ctx := context.Background()
 	c := shored.New[int](shored.WithCapacity(2))

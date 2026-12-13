@@ -176,7 +176,7 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 func (c *Cache[V]) reportCompletion(ctx context.Context, r *run[V], err error, stored, background bool) {
 	if err == nil {
 		c.emit.loadSuccess(ctx, r.key, background)
-		// A newer write discards the loaded value: it was not set.
+		// A superseded or rejected result was not set.
 		if stored {
 			c.emit.set(ctx, r.key)
 		}

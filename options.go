@@ -29,7 +29,9 @@ type config struct {
 
 // WithCapacity limits the number of local entries, including stale values.
 // Set always stores its value, evicting the least recently used entry when
-// full. The default and non-positive limits leave the cache unbounded.
+// full. A new loader result displaces that entry only if TinyLFU estimates
+// more requests for the new key. Callers still receive the result either way.
+// The default and non-positive limits leave the cache unbounded.
 func WithCapacity(entries int) Option {
 	return func(cfg *config) { cfg.capacity = entries }
 }

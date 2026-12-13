@@ -88,6 +88,11 @@ func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V])
 	s := p.pending
 	var err error
 	s.entry, s.found, err = c.readL2(ctx, key, &s.version, nil)
+	if err != nil {
+		// The background read reports the error once. Joined loaders
+		// must never use a partial response as permission to publish.
+		s.version = ""
+	}
 	c.table.finishPromotion(c.clock.Now(), key, p, s.entry, s.found)
 	close(s.done)
 	c.emit.l2Error(ctx, key, "get", err)

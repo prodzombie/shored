@@ -2,6 +2,7 @@ package shored_test
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -181,5 +182,63 @@ func TestBackplaneForwardsExpiration(t *testing.T) {
 	}
 	if bus.expires.Load() != 1 || bus.deletes.Load() != 1 {
 		t.Fatalf("Expire = %d, Delete = %d, want one each", bus.expires.Load(), bus.deletes.Load())
+	}
+}
+
+type failedSync struct {
+	*notifiedStore
+	*gate
+	attempts atomic.Int32
+}
+
+func (s *failedSync) GetForLoad(ctx context.Context, key string) (shored.L2Entry, string, bool, error) {
+	s.once.Do(func() { close(s.started) })
+	select {
+	case <-s.release:
+		return shored.L2Entry{}, "partial", false, errDatabaseDown
+	case <-ctx.Done():
+		return shored.L2Entry{}, "", false, ctx.Err()
+	}
+}
+func (s *failedSync) SetIfVersion(context.Context, string, shored.L2Entry, string) (bool, error) {
+	s.attempts.Add(1)
+	return false, nil
+}
+
+func TestBackplaneFailedVersionRead(t *testing.T) {
+	ctx := t.Context()
+	raw := &memoryStore{}
+	bus := &failedSync{notifiedStore: &notifiedStore{L2Store: raw}, gate: newGate()}
+	missed := make(chan struct{}, 2)
+	reports := make(chan error, 3)
+	c := shored.New[int](shored.WithL2(bus), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+		Miss:    func(context.Context, string) { missed <- struct{}{} },
+		L2Error: func(_ context.Context, _ string, err error) { reports <- err },
+	}))
+	defer c.Close()
+	if err := c.Set(ctx, "k", 1); err != nil {
+		t.Fatal(err)
+	}
+	bus.notify(t, "k", shored.L2Set)
+	receive(t, bus.started, "synchronization")
+	call := getOrLoadAsync(ctx, c, "k", func(context.Context) (int, error) { return 2, nil })
+	receive(t, missed, "waiting caller")
+	close(bus.release)
+	if got := receive(t, call, "local loader"); got.err != nil || got.value != 2 {
+		t.Errorf("caller got %+v", got)
+	}
+	if got, ok, err := c.Get(ctx, "k"); err != nil || !ok || got != 2 {
+		t.Errorf("local Get = %d, %t, %v", got, ok, err)
+	}
+	c.Close()
+	receive(t, c.Done(), "shutdown")
+	if n := bus.attempts.Load(); n != 0 {
+		t.Errorf("%d writes with a failed version read", n)
+	}
+	if e, ok, err := raw.Get(ctx, "k"); err != nil || !ok || string(e.Value) != "1" {
+		t.Errorf("L2 changed to %s (%t, %v)", e.Value, ok, err)
+	}
+	if len(reports) != 1 || !errors.Is(<-reports, errDatabaseDown) {
+		t.Fatal("expected one report of the read failure")
 	}
 }

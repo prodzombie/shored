@@ -37,7 +37,7 @@
   - Structured concurrency — manage background goroutine lifecycles.
   - Lock sharding — reduce contention across independent keys.
 - [x] Bounded capacity with eviction and frequency-based admission (TinyLFU)
-- [ ] Evaluate buffered access recording and asynchronous eviction-policy maintenance
+- [x] [Evaluate buffered access recording and asynchronous eviction-policy maintenance](benchmarks/README.md#buffered-policy-maintenance)
 - [x] Benchmark synchronous versus asynchronous eviction-policy maintenance
 - [x] Distributed second level (L2)
 - [x] Probabilistic early refresh

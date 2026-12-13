@@ -74,3 +74,61 @@ acquisition. Drop does the same but discards a record when the channel
 is full. All three asynchronous variants have a 32-record channel.
 A batch counts one acquisition of the policy write lock for processing
 accesses. Every accepted update is accounted for before timing ends.
+
+## Buffered policy maintenance
+
+The worker receives a key and the identity of the resident seen by the
+reader. It records frequency for both hits and misses. It updates recency
+only if the same resident still occupies that key. Otherwise a delayed
+miss or a hit before eviction could move a new resident to the front.
+Overwriting an existing resident in place keeps its identity. The
+experiment does not impose a total order on writes and delayed reads.
+
+The channel holds 32 records and the worker can hold a further 32. A full
+blocking queue stalls producers after they release the table read lock,
+so the worker can still acquire the write lock. An incomplete batch can
+wait indefinitely at low traffic until the next access or shutdown.
+Capacity and victim selection stay synchronous. An insertion can see
+old policy state even when every record eventually arrives.
+
+### Resident hits
+
+Across the four hot and disjoint read configurations, the one-record
+worker took 2.35–2.61 times the synchronous time. Processing batches of
+32 reduced that range to 1.41–1.55 times. Batch took one policy write
+lock per 32 requests. Both workers still paid for a channel handoff and
+for the lookup under a shared lock. Neither discarded updates.
+
+Drop skipped a median 99.94% to 99.98% of resident updates. At one Go CPU
+its time ratios were 0.84 on the hot key and 0.77 on disjoint reads.
+Both two-CPU intervals included parity. The faster samples completed
+less policy work. Zero reported bytes per read rounds down one-time
+allocations shared over a million operations.
+
+### Hit rate under scans
+
+Each round cycles four times over 16 hot keys and then scans 32 new keys.
+Reuse repeats the same hot set in all four rounds. Shifting replaces it
+every round. All comparisons below use 32 slots and 384 requests.
+
+- Reuse gave 240 hits for every variant at both CPU settings. Batch took
+  the policy lock 12 times per replay, compared with 384 for Sync.
+  At two CPUs it took 1.65 times as long, with an interval of 1.40–1.66.
+  At one CPU the median ratio of 1.09 fell below the 10% threshold.
+- Shifting gave about 48 hits with Sync and Drop, compared with about
+  50 for Single and Batch. Delay changed some admission decisions. This
+  small hit difference does not establish a general advantage. With two
+  CPUs, Batch took 1.45 times the synchronous time, interval 1.38–1.68.
+- Median allocations on the two-CPU Reuse replay were 114 for Sync and
+  93 for Batch. Bytes per replay were about 22.1 and 22.7 kB respectively.
+  The replay includes differing victim and admission decisions as well
+  as queue and worker costs.
+
+The equal Reuse hit counts hide a sensitivity to request order.
+[`TestPausedPolicyReplay`](../policy_replay_test.go) holds the worker until
+the trace ends. In a separate run it moves the final scan to the front,
+keeping the same 384 requests. In both runs the channel accepts 32
+updates and discards 352. With no processed counts during admission,
+all comparisons tie and existing residents win. Starting with the hot
+set gives 240 hits. Starting with the scan gives zero. This controlled
+schedule illustrates a failure mode outside the measured timing samples.

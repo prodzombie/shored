@@ -4,6 +4,9 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/prodzombie/shored/internal/policy"
+	"github.com/prodzombie/shored/internal/writequeue"
 )
 
 // table holds the cache's entries and its loader runs in progress behind one
@@ -13,9 +16,9 @@ type table[V any] struct {
 	mu         sync.RWMutex
 	entries    map[string]entry[V]
 	runs       map[string]*run[V]
-	policy     *policy
+	policy     *policy.Policy
 	promotions map[string]*promotion[V]
-	writes     map[string]chan struct{}
+	writes     *writequeue.Queue
 }
 
 // registration is the part of a run the table keeps track of. Unlike the
@@ -45,8 +48,7 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 	if t.policy != nil {
 		t.mu.Lock()
 		defer t.mu.Unlock()
-		t.policy.freq.record(key)
-		t.policy.touch(key)
+		t.policy.Record(key)
 		return t.lookup(key)
 	}
 	t.mu.RLock()
@@ -145,7 +147,7 @@ func (t *table[V]) finishPromotion(now time.Time, key string, p *promotion[V], e
 }
 
 // set stores e for key, superseding any run in progress for key.
-func (t *table[V]) set(now time.Time, key string, e entry[V]) publication {
+func (t *table[V]) set(now time.Time, key string, e entry[V]) writequeue.Reservation {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.store(now, key, e, true)
@@ -156,20 +158,22 @@ func (t *table[V]) set(now time.Time, key string, e entry[V]) publication {
 }
 
 // remove deletes the entry for key, superseding any run in progress for key.
-func (t *table[V]) remove(key string) publication {
+func (t *table[V]) remove(key string) writequeue.Reservation {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.discard(key)
 	return t.enqueue(key)
 }
 
-// Deletion and eviction both retire the entry and prevent a pending
-// refresh or stale fallback from putting it back. The caller holds mu.
 func (t *table[V]) discard(key string) {
-	delete(t.promotions, key)
 	if t.policy != nil {
-		t.policy.remove(key)
+		t.policy.Remove(key)
 	}
+	t.forget(key)
+}
+
+func (t *table[V]) forget(key string) {
+	delete(t.promotions, key)
 	delete(t.entries, key)
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
@@ -178,7 +182,7 @@ func (t *table[V]) discard(key string) {
 
 // expire makes the entry for key stale while keeping its max age,
 // and supersedes any run in progress for key.
-func (t *table[V]) expire(key string) publication {
+func (t *table[V]) expire(key string) writequeue.Reservation {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.markStale(key)
@@ -193,7 +197,7 @@ func (t *table[V]) markStale(key string) {
 		e.expiresAt = time.Time{}
 		t.entries[key] = e
 		if t.policy != nil {
-			t.policy.reschedule(key, e.expiresAt)
+			t.policy.Reschedule(key, e.expiresAt)
 		}
 	}
 	if r, ok := t.runs[key]; ok {
@@ -276,48 +280,35 @@ func (t *table[V]) complete(now time.Time, r *run[V], e entry[V], store bool) (s
 	return stored, background
 }
 
-// Reserve the next write while the local mutation is still under the
-// table lock. Only the tail of each busy key is retained. The actual
-// store calls and any wait for a predecessor happen outside the lock.
-type publication struct {
-	previous <-chan struct{}
-	done     chan struct{}
-}
-
 // A conditional write must win in L2 before its value is visible locally.
 // Keep the run joinable during the store call. Later local writes still
 // supersede it and enqueue behind it.
-func (t *table[V]) reserveWrite(r *run[V]) publication {
+func (t *table[V]) reserveWrite(r *run[V]) writequeue.Reservation {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.runs[r.key] != r || r.reg.superseded {
-		return publication{}
+		return writequeue.Reservation{}
 	}
 	return t.enqueue(r.key)
 }
 
-func (t *table[V]) enqueue(key string) publication {
+func (t *table[V]) enqueue(key string) writequeue.Reservation {
 	if t.writes == nil {
-		return publication{}
+		return writequeue.Reservation{}
 	}
-	w := publication{previous: t.writes[key], done: make(chan struct{})}
-	t.writes[key] = w.done
-	return w
+	return t.writes.Reserve(key)
 }
 
 func (t *table[V]) writing(key string) bool {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return t.writes[key] != nil
+	return t.writes != nil && t.writes.Pending(key)
 }
 
-func (t *table[V]) published(key string, w publication) {
+func (t *table[V]) published(w writequeue.Reservation) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.writes[key] == w.done {
-		delete(t.writes, key)
-	}
-	close(w.done)
+	t.writes.Release(w)
 }
 
 // isBackground reports whether a late loader return should be reported as a
@@ -361,14 +352,13 @@ func (t *table[V]) lookup(key string) (entry[V], bool) {
 // The caller must hold the lock.
 func (t *table[V]) store(now time.Time, key string, e entry[V], force bool) bool {
 	if p := t.policy; p != nil {
-		victim, ok := p.admit(key, now, force)
-		if !ok {
+		d := p.Store(key, now, e.expiresAt, force)
+		if !d.Admitted {
 			return false
 		}
-		if victim != nil {
-			t.discard(victim.key)
+		if d.Evicted {
+			t.forget(d.Victim)
 		}
-		p.store(key, e.expiresAt)
 	}
 	delete(t.promotions, key)
 	t.entries[key] = e

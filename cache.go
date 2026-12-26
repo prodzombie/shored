@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
-	"sync"
 	"time"
+
+	"github.com/prodzombie/shored/internal/lifecycle"
+	"github.com/prodzombie/shored/internal/writequeue"
 )
 
 // ErrLoadTimeout is returned by GetOrLoad when the loader takes longer
@@ -31,86 +33,26 @@ type Cache[V any] struct {
 	// c.emit. It is not changed after New returns.
 	config
 
-	table   *table[V]
-	mu      sync.Mutex
-	closed  bool
-	active  int
-	done    chan struct{}
-	loaders map[*run[V]]struct{}
-	l2Done  <-chan struct{}
-	stopL2  context.CancelFunc
+	table *table[V]
+	life  *lifecycle.Lifecycle[*run[V]]
 }
 
 // Close begins shutdown, rejects new operations and requests cancellation of
 // active loaders and shared L2 reads. It does not wait for admitted work,
 // so it is safe to call from a loader or event handler. Calls to Close
 // may be repeated concurrently.
-func (c *Cache[V]) Close() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.closed {
-		c.closed = true
-		if c.stopL2 != nil {
-			c.stopL2()
-		}
-		for r := range c.loaders {
-			r.cancel()
-		}
-		if c.active == 0 {
-			close(c.done)
-		}
-	}
-}
-
-func (c *Cache[V]) registerLoader(r *run[V]) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
-		r.cancel()
-	}
-	if c.loaders == nil {
-		c.loaders = make(map[*run[V]]struct{})
-	}
-	c.loaders[r] = struct{}{}
-}
-
-func (c *Cache[V]) unregisterLoader(r *run[V]) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.loaders, r)
-}
+func (c *Cache[V]) Close() { c.life.Close() }
 
 // Done closes after Close has been called and all admitted operations,
 // loaders, peer subscriptions, refreshes and event handlers have returned.
 // The owner can wait for it before releasing resources used by that work.
 // A loader or handler must return for shutdown to finish, so it must never
 // wait on Done itself. Callbacks own any goroutines they start.
-func (c *Cache[V]) Done() <-chan struct{} { return c.done }
+func (c *Cache[V]) Done() <-chan struct{} { return c.life.Done() }
 
-func (c *Cache[V]) admit() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
-		return false
-	}
-	c.active++
-	return true
-}
+func (c *Cache[V]) admit() bool { return c.life.Admit() }
 
-func (c *Cache[V]) leaveCall() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.active--
-	if c.closed && c.active == 0 {
-		close(c.done)
-	}
-}
-
-func (c *Cache[V]) hold() {
-	c.mu.Lock()
-	c.active++
-	c.mu.Unlock()
-}
+func (c *Cache[V]) leaveCall() { c.life.LeaveCall() }
 
 // New returns an empty cache.
 func New[V any](opts ...Option) *Cache[V] {
@@ -122,16 +64,15 @@ func New[V any](opts ...Option) *Cache[V] {
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	c := &Cache[V]{config: cfg, table: newTable[V](), done: make(chan struct{})}
+	c := &Cache[V]{config: cfg, table: newTable[V](), life: lifecycle.New[*run[V]]()}
 	if cfg.capacity > 0 {
 		c.table.policy = newPolicy(cfg.capacity)
 	}
-	c.emit.hold = c.hold
-	c.emit.release = c.leaveCall
+	c.emit.hold = c.life.Hold
+	c.emit.release = c.life.LeaveCall
 	if cfg.l2 != nil {
-		c.table.writes = make(map[string]chan struct{})
-		ctx, cancel := context.WithCancel(context.Background())
-		c.l2Done, c.stopL2 = ctx.Done(), cancel
+		c.table.writes = writequeue.New()
+		ctx := c.life.InitL2()
 		if bus, ok := c.l2.(L2Backplane); ok {
 			c.listen(ctx, bus)
 		}
@@ -248,7 +189,7 @@ func (c *Cache[V]) GetOrLoad(ctx context.Context, key string, loader Loader[V], 
 	fresh, loaderCtx := newRun[V](ctx, key, cfg)
 	v, hit, r, started := c.table.acquire(c.clock.Now(), fresh, draw)
 	if started {
-		c.registerLoader(r)
+		c.life.RegisterLoader(r, r.cancel)
 		c.start(loaderCtx, r, loader)
 	} else {
 		fresh.cancel() // fresh was not used.

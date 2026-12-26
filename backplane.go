@@ -45,14 +45,14 @@ func (c *Cache[V]) listen(ctx context.Context, bus L2Backplane) {
 	// Complete the first subscription before New returns so the next
 	// write can already reach this node.
 	messages, err := bus.Subscribe(ctx)
-	c.hold()
+	c.life.Hold()
 	go func() {
-		defer c.leaveCall()
+		defer c.life.LeaveCall()
 		for {
 			if err == nil {
 				for msg := range messages {
 					if p := c.table.invalidate(msg, slots); p != nil {
-						c.hold()
+						c.life.Hold()
 						go c.synchronize(ctx, msg.Key, p, slots)
 					}
 				}
@@ -119,7 +119,7 @@ type syncRead[V any] struct {
 }
 
 func (c *Cache[V]) synchronize(ctx context.Context, key string, p *promotion[V], slots <-chan struct{}) {
-	defer c.leaveCall()
+	defer c.life.LeaveCall()
 	c.promote(ctx, key, p, func(err error) {
 		<-slots
 		close(p.read.done)

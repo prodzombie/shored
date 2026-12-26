@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/prodzombie/shored/internal/writequeue"
 )
 
 // L2Entry carries a JSON value and its absolute, inclusive deadline.
@@ -47,22 +49,18 @@ func WithL2(store L2Store) Option {
 	return func(cfg *config) { cfg.l2 = store }
 }
 
-func (c *Cache[V]) invalidateL2(ctx context.Context, key string, w publication, action L2Action) (op string, err error) {
-	if w.previous != nil {
-		<-w.previous
-	}
-	defer c.table.published(key, w)
+func (c *Cache[V]) invalidateL2(ctx context.Context, key string, w writequeue.Reservation, action L2Action) (op string, err error) {
+	w.Wait()
+	defer c.table.published(w)
 	if bus, ok := c.l2.(L2Backplane); ok && action == L2Expire {
 		return "expire", bus.Expire(ctx, key)
 	}
 	return "delete", c.l2.Delete(ctx, key)
 }
 
-func (c *Cache[V]) writeL2(ctx context.Context, key string, w publication, e *entry[V], version string) (bool, error) {
-	if w.previous != nil {
-		<-w.previous
-	}
-	defer c.table.published(key, w)
+func (c *Cache[V]) writeL2(ctx context.Context, key string, w writequeue.Reservation, e *entry[V], version string) (bool, error) {
+	w.Wait()
+	defer c.table.published(w)
 	data, err := json.Marshal(e.value)
 	if err != nil {
 		return false, err
@@ -88,21 +86,21 @@ func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
 	if readCtx != nil {
 		// The first caller supplies context values. Its cancellation
 		// only ends its own wait, just like any other reader's.
-		c.hold()
+		c.life.Hold()
 		go c.fetchForGet(readCtx, key, p)
 	}
 	select {
 	case <-p.read.done:
 		return p.read.entry, p.read.found
 	case <-ctx.Done():
-	case <-c.l2Done:
+	case <-c.life.L2Done():
 	}
 	c.table.leavePromotion(key, p)
 	return entry[V]{}, false
 }
 
 func (c *Cache[V]) fetchForGet(ctx context.Context, key string, p *promotion[V]) {
-	defer c.leaveCall()
+	defer c.life.LeaveCall()
 	defer p.cancel()
 	defer close(p.read.done)
 	c.promote(ctx, key, p, func(err error) {

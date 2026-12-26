@@ -110,7 +110,7 @@ func (c *Cache[V]) execute(ctx context.Context, r *run[V], loader Loader[V], com
 	// still expire the run. Never send an unguarded write after a
 	// versioned lookup failed.
 	if result.err == nil && c.l2 != nil && (!versioned || version != "" && result.readErr == nil) {
-		if w := c.table.reserveWrite(r); w.done != nil {
+		if w := c.table.reserveWrite(r); w.Pending() {
 			e := c.loadedEntry(c.clock.Now(), result, r.cfg)
 			result.prepared = &e
 			var accepted bool

@@ -250,6 +250,43 @@ func TestL2ErrorsAreBestEffort(t *testing.T) {
 	}
 }
 
+func TestFailedL2WriteReleasesTheNextWriter(t *testing.T) {
+	for _, failure := range []string{"encoding", "store"} {
+		t.Run(failure, func(t *testing.T) {
+			store := &memoryStore{}
+			ctx := t.Context()
+			failed := make(chan error, 1)
+			c := shored.New[any](shored.WithL2(store), shored.WithSyncEvents(), shored.WithEvents(shored.Events{
+				L2Error: func(_ context.Context, _ string, err error) { failed <- err },
+			}))
+			defer c.Close()
+			var value any = make(chan int)
+			first := ctx
+			if failure == "store" {
+				var cancel context.CancelFunc
+				first, cancel = context.WithCancel(ctx)
+				cancel()
+				value = 1
+			}
+			if err := c.Set(first, "k", value); err != nil {
+				t.Fatal(err)
+			}
+			if err := receive(t, failed, "failed publication"); err == nil {
+				t.Fatal("expected a publication error")
+			}
+			next := make(chan error, 1)
+			go func() { next <- c.Set(ctx, "k", 2) }()
+			if err := receive(t, next, "second write"); err != nil {
+				t.Fatal(err)
+			}
+			e, ok, err := store.Get(ctx, "k")
+			if err != nil || !ok || string(e.Value) != "2" {
+				t.Fatalf("shared value = (%s, %t, %v), want 2", e.Value, ok, err)
+			}
+		})
+	}
+}
+
 func TestL2PromotionCannotUndoMutation(t *testing.T) {
 	ctx := context.Background()
 	for _, op := range []string{"delete", "expire", "set"} {

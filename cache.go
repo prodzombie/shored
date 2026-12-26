@@ -9,6 +9,7 @@ import (
 
 	"github.com/prodzombie/shored/internal/lifecycle"
 	"github.com/prodzombie/shored/internal/policy"
+	"github.com/prodzombie/shored/internal/writequeue"
 )
 
 // ErrLoadTimeout is returned by GetOrLoad when the loader takes longer
@@ -72,7 +73,7 @@ func New[V any](opts ...Option) *Cache[V] {
 	var ctx context.Context
 	var stop context.CancelFunc
 	if cfg.l2 != nil {
-		c.table.writes = make(map[string]chan struct{})
+		c.table.writes = writequeue.New()
 		ctx, stop = context.WithCancel(context.Background())
 		c.l2Done = ctx.Done()
 	}

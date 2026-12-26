@@ -12,7 +12,7 @@ import (
 // with ctx on its own goroutine and, if r's lifetime is limited, starts that
 // timer first. It does not wait for the result.
 func (c *Cache[V]) start(ctx context.Context, r *run[V], loader Loader[V]) {
-	c.hold()
+	c.life.Hold()
 	if r.cfg.loadLifetime == 0 {
 		go func() {
 			defer c.leaveCall()
@@ -23,7 +23,7 @@ func (c *Cache[V]) start(ctx context.Context, r *run[V], loader Loader[V]) {
 
 	// A negative lifetime has already expired: its timer fires at once.
 	lifetime := c.clock.NewTimer(r.cfg.loadLifetime)
-	c.hold()
+	c.life.Hold()
 	completed := c.startLoader(ctx, r, loader)
 	go func() { defer c.leaveCall(); c.coordinate(ctx, r, completed, lifetime) }()
 }
@@ -40,7 +40,7 @@ func (c *Cache[V]) startLoader(ctx context.Context, r *run[V], loader Loader[V])
 			case <-r.done:
 				// Expiration already settled the run. The loader still reports
 				// its own outcome when it eventually returns.
-				c.unregisterLoader(r)
+				c.life.Unregister(r)
 				c.reportCompletion(ctx, r, result, false, c.table.isBackground(r))
 			}
 		})
@@ -216,7 +216,7 @@ func (c *Cache[V]) finish(ctx context.Context, r *run[V], result loadResult[V], 
 		lifetime.Stop()
 	}
 	r.cancel()
-	c.unregisterLoader(r)
+	c.life.Unregister(r)
 	r.release(result)
 	c.reportCompletion(ctx, r, result, stored, background)
 }

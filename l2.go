@@ -88,7 +88,7 @@ func (c *Cache[V]) getL2(ctx context.Context, key string) (entry[V], bool) {
 	if readCtx != nil {
 		// The first caller supplies context values. Its cancellation
 		// only ends its own wait, just like any other reader's.
-		c.hold()
+		c.life.Hold()
 		go c.fetchForGet(readCtx, key, p)
 	}
 	select {

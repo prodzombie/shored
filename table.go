@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/prodzombie/shored/internal/policy"
 )
 
 // table holds the cache's entries and its loader runs in progress behind one
@@ -13,7 +15,7 @@ type table[V any] struct {
 	mu         sync.RWMutex
 	entries    map[string]entry[V]
 	runs       map[string]*run[V]
-	policy     *policy
+	policy     *policy.Policy
 	promotions map[string]*promotion[V]
 	writes     map[string]chan struct{}
 }

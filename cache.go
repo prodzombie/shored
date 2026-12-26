@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/prodzombie/shored/internal/lifecycle"
+	"github.com/prodzombie/shored/internal/policy"
 )
 
 // ErrLoadTimeout is returned by GetOrLoad when the loader takes longer
@@ -66,7 +67,7 @@ func New[V any](opts ...Option) *Cache[V] {
 	}
 	c := &Cache[V]{config: cfg, table: newTable[V]()}
 	if cfg.capacity > 0 {
-		c.table.policy = newPolicy(cfg.capacity)
+		c.table.policy = policy.New(cfg.capacity)
 	}
 	var ctx context.Context
 	var stop context.CancelFunc

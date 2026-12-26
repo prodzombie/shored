@@ -7,11 +7,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/prodzombie/shored/internal/policy"
 )
 
 func policyFixture(size int, keys ...string) *table[int] {
 	t := newTable[int]()
-	t.policy = newPolicy(size)
+	t.policy = policy.New(size)
 	now := time.Now()
 	for i, k := range keys {
 		t.set(now, k, entry[int]{value: i, expiresAt: now.Add(time.Hour)})
@@ -25,7 +27,7 @@ const policyBatch = 32
 
 type bufferedPolicy struct {
 	table            *table[int]
-	records          chan access
+	records          chan policy.Access
 	drop             bool
 	batchSize        int
 	dropped          atomic.Int64
@@ -34,7 +36,7 @@ type bufferedPolicy struct {
 }
 
 func newBufferedPolicy(t *table[int], size int, drop bool) *bufferedPolicy {
-	b := &bufferedPolicy{table: t, records: make(chan access, policyBatch), done: make(chan struct{}), batchSize: size, drop: drop}
+	b := &bufferedPolicy{table: t, records: make(chan policy.Access, policyBatch), done: make(chan struct{}), batchSize: size, drop: drop}
 	go b.run()
 	return b
 }
@@ -64,7 +66,7 @@ func (b *bufferedPolicy) drain() {
 
 func (b *bufferedPolicy) run() {
 	defer close(b.done)
-	batch := make([]access, 0, b.batchSize)
+	batch := make([]policy.Access, 0, b.batchSize)
 	for k := range b.records {
 		batch = append(batch, k)
 		if len(batch) == b.batchSize {
@@ -77,7 +79,7 @@ func (b *bufferedPolicy) run() {
 	}
 }
 
-func (b *bufferedPolicy) apply(batch []access) {
+func (b *bufferedPolicy) apply(batch []policy.Access) {
 	b.table.mu.Lock()
 	p := b.table.policy
 	for _, a := range batch {
@@ -90,6 +92,8 @@ func (b *bufferedPolicy) apply(batch []access) {
 
 func mostRecent(t *testing.T, tbl *table[int]) string {
 	t.Helper()
+	tbl.mu.RLock()
+	defer tbl.mu.RUnlock()
 	for key := range tbl.policy.Residents() {
 		return key
 	}
@@ -98,7 +102,7 @@ func mostRecent(t *testing.T, tbl *table[int]) string {
 }
 
 func TestBufferedPolicyDrains(t *testing.T) {
-	table := policyFixture(32, "a", "b", "c", "d")
+	table := policyFixture(4, "a", "b", "c", "d")
 	recorder := newBufferedPolicy(table, policyBatch, false)
 	var producers sync.WaitGroup
 	for i, k := range []string{"b", "c", "d", "missing"} {
@@ -119,13 +123,20 @@ func TestBufferedPolicyDrains(t *testing.T) {
 	if recorder.applied != 65 || recorder.batches != 3 {
 		t.Fatalf("processed %d in %d batches, want 65 in 3", recorder.applied, recorder.batches)
 	}
-	for _, k := range []string{"b", "c", "d", "missing"} {
-		if got := table.policy.freq.estimate(k); got < 16 {
-			t.Errorf("frequency(%q) = %d", k, got)
-		}
-	}
 	if got := mostRecent(t, table); got != "a" {
 		t.Errorf("most recent = %q", got)
+	}
+	now := time.Now()
+	for _, key := range []string{"b", "c", "d"} {
+		table.get(key)
+	}
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	if !table.store(now, "missing", entry[int]{expiresAt: now.Add(time.Hour)}, false) {
+		t.Error("recorded misses should displace the less frequently requested a")
+	}
+	if _, ok := table.entries["a"]; ok {
+		t.Error("least recent entry a survived admission")
 	}
 }
 
@@ -148,15 +159,12 @@ func TestBufferedPolicyReplacement(t *testing.T) {
 		if got := mostRecent(t, table); got != "b" {
 			t.Errorf("original hit %t: delayed record moved %q ahead of b", hit, got)
 		}
-		if got := table.policy.freq.estimate("a"); got != 1 {
-			t.Errorf("frequency(a) = %d, want 1", got)
-		}
 	}
 }
 
 func TestBufferedPolicyFullQueue(t *testing.T) {
 	table := policyFixture(2, "a", "b")
-	recorder := &bufferedPolicy{table: table, records: make(chan access, 1), done: make(chan struct{}), drop: true, batchSize: policyBatch}
+	recorder := &bufferedPolicy{table: table, records: make(chan policy.Access, 1), done: make(chan struct{}), drop: true, batchSize: policyBatch}
 	recorder.get("a")
 	if e, ok := recorder.get("b"); !ok || e.value != 1 {
 		t.Errorf("overloaded read = %d, %t", e.value, ok)

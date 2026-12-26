@@ -4,6 +4,7 @@ import (
 	"container/heap"
 	"container/list"
 	"hash/maphash"
+	"iter"
 	"math/bits"
 	"time"
 )
@@ -22,8 +23,26 @@ func newPolicy(capacity int) *policy {
 	return &policy{capacity: capacity, index: make(map[string]*resident), freq: newSketch(capacity)}
 }
 
-// An expired entry always gives way. Otherwise TinyLFU compares the
-// incoming key to the least recently used resident. Ties keep the resident.
+type decision struct {
+	Admitted bool
+	Evicted  bool
+	Victim   string
+}
+
+func (p *policy) Store(key string, now, deadline time.Time, force bool) decision {
+	victim, ok := p.admit(key, now, force)
+	if !ok {
+		return decision{}
+	}
+	d := decision{Admitted: true}
+	if victim != nil {
+		d.Evicted, d.Victim = true, victim.key
+		p.Remove(victim.key)
+	}
+	p.upsert(key, deadline)
+	return d
+}
+
 func (p *policy) admit(key string, now time.Time, force bool) (victim *resident, ok bool) {
 	if p.order.Len() < p.capacity || p.index[key] != nil {
 		return nil, true
@@ -86,16 +105,44 @@ func (s *sketch) estimate(key string) uint8 {
 	return count
 }
 
-func (p *policy) touch(key string) {
+func (p *policy) Record(key string) {
+	p.freq.record(key)
 	if r := p.index[key]; r != nil {
 		p.order.MoveToFront(r.node)
 	}
 }
 
-func (p *policy) store(key string, deadline time.Time) {
+type access struct {
+	key    string
+	atRead *resident
+}
+
+func (p *policy) Capture(key string) access {
+	return access{key: key, atRead: p.index[key]}
+}
+
+func (p *policy) Apply(a access) {
+	p.freq.record(a.key)
+	if a.atRead != nil && p.index[a.key] == a.atRead {
+		p.order.MoveToFront(a.atRead.node)
+	}
+}
+
+func (p *policy) Residents() iter.Seq2[string, time.Time] {
+	return func(yield func(string, time.Time) bool) {
+		for node := p.order.Front(); node != nil; node = node.Next() {
+			r := node.Value.(*resident)
+			if !yield(r.key, r.deadline) {
+				return
+			}
+		}
+	}
+}
+
+func (p *policy) upsert(key string, deadline time.Time) {
 	if r := p.index[key]; r != nil {
 		p.order.MoveToFront(r.node)
-		p.reschedule(key, deadline)
+		p.Reschedule(key, deadline)
 		return
 	}
 	r := &resident{key: key, deadline: deadline}
@@ -104,13 +151,13 @@ func (p *policy) store(key string, deadline time.Time) {
 	heap.Push(&p.expiry, r)
 }
 
-func (p *policy) reschedule(key string, deadline time.Time) {
+func (p *policy) Reschedule(key string, deadline time.Time) {
 	r := p.index[key]
 	r.deadline = deadline
 	heap.Fix(&p.expiry, r.pos)
 }
 
-func (p *policy) remove(key string) {
+func (p *policy) Remove(key string) {
 	if r := p.index[key]; r != nil {
 		p.order.Remove(r.node)
 		heap.Remove(&p.expiry, r.pos)

@@ -45,8 +45,7 @@ func (t *table[V]) get(key string) (entry[V], bool) {
 	if t.policy != nil {
 		t.mu.Lock()
 		defer t.mu.Unlock()
-		t.policy.freq.record(key)
-		t.policy.touch(key)
+		t.policy.Record(key)
 		return t.lookup(key)
 	}
 	t.mu.RLock()
@@ -163,13 +162,15 @@ func (t *table[V]) remove(key string) publication {
 	return t.enqueue(key)
 }
 
-// Deletion and eviction both retire the entry and prevent a pending
-// refresh or stale fallback from putting it back. The caller holds mu.
 func (t *table[V]) discard(key string) {
-	delete(t.promotions, key)
 	if t.policy != nil {
-		t.policy.remove(key)
+		t.policy.Remove(key)
 	}
+	t.forget(key)
+}
+
+func (t *table[V]) forget(key string) {
+	delete(t.promotions, key)
 	delete(t.entries, key)
 	if r, ok := t.runs[key]; ok {
 		r.reg.superseded = true
@@ -193,7 +194,7 @@ func (t *table[V]) markStale(key string) {
 		e.expiresAt = time.Time{}
 		t.entries[key] = e
 		if t.policy != nil {
-			t.policy.reschedule(key, e.expiresAt)
+			t.policy.Reschedule(key, e.expiresAt)
 		}
 	}
 	if r, ok := t.runs[key]; ok {
@@ -361,14 +362,13 @@ func (t *table[V]) lookup(key string) (entry[V], bool) {
 // The caller must hold the lock.
 func (t *table[V]) store(now time.Time, key string, e entry[V], force bool) bool {
 	if p := t.policy; p != nil {
-		victim, ok := p.admit(key, now, force)
-		if !ok {
+		d := p.Store(key, now, e.expiresAt, force)
+		if !d.Admitted {
 			return false
 		}
-		if victim != nil {
-			t.discard(victim.key)
+		if d.Evicted {
+			t.forget(d.Victim)
 		}
-		p.store(key, e.expiresAt)
 	}
 	delete(t.promotions, key)
 	t.entries[key] = e

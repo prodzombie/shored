@@ -23,14 +23,9 @@ func policyFixture(size int, keys ...string) *table[int] {
 // one worker. Values and capacity decisions remain in the real table.
 const policyBatch = 32
 
-type accessRecord struct {
-	key    string
-	atRead *resident
-}
-
 type bufferedPolicy struct {
 	table            *table[int]
-	records          chan accessRecord
+	records          chan access
 	drop             bool
 	batchSize        int
 	dropped          atomic.Int64
@@ -39,7 +34,7 @@ type bufferedPolicy struct {
 }
 
 func newBufferedPolicy(t *table[int], size int, drop bool) *bufferedPolicy {
-	b := &bufferedPolicy{table: t, records: make(chan accessRecord, policyBatch), done: make(chan struct{}), batchSize: size, drop: drop}
+	b := &bufferedPolicy{table: t, records: make(chan access, policyBatch), done: make(chan struct{}), batchSize: size, drop: drop}
 	go b.run()
 	return b
 }
@@ -47,7 +42,7 @@ func newBufferedPolicy(t *table[int], size int, drop bool) *bufferedPolicy {
 func (b *bufferedPolicy) get(key string) (entry[int], bool) {
 	b.table.mu.RLock()
 	e, ok := b.table.lookup(key)
-	record := accessRecord{key, b.table.policy.index[key]}
+	record := b.table.policy.Capture(key)
 	b.table.mu.RUnlock()
 	if b.drop {
 		select {
@@ -69,7 +64,7 @@ func (b *bufferedPolicy) drain() {
 
 func (b *bufferedPolicy) run() {
 	defer close(b.done)
-	batch := make([]accessRecord, 0, b.batchSize)
+	batch := make([]access, 0, b.batchSize)
 	for k := range b.records {
 		batch = append(batch, k)
 		if len(batch) == b.batchSize {
@@ -82,18 +77,24 @@ func (b *bufferedPolicy) run() {
 	}
 }
 
-func (b *bufferedPolicy) apply(batch []accessRecord) {
+func (b *bufferedPolicy) apply(batch []access) {
 	b.table.mu.Lock()
 	p := b.table.policy
 	for _, a := range batch {
-		p.freq.record(a.key)
-		if a.atRead != nil && p.index[a.key] == a.atRead {
-			p.order.MoveToFront(a.atRead.node)
-		}
+		p.Apply(a)
 	}
 	b.table.mu.Unlock()
 	b.batches++
 	b.applied += len(batch)
+}
+
+func mostRecent(t *testing.T, tbl *table[int]) string {
+	t.Helper()
+	for key := range tbl.policy.Residents() {
+		return key
+	}
+	t.Fatal("expected a resident")
+	return ""
 }
 
 func TestBufferedPolicyDrains(t *testing.T) {
@@ -123,7 +124,7 @@ func TestBufferedPolicyDrains(t *testing.T) {
 			t.Errorf("frequency(%q) = %d", k, got)
 		}
 	}
-	if got := table.policy.order.Front().Value.(*resident).key; got != "a" {
+	if got := mostRecent(t, table); got != "a" {
 		t.Errorf("most recent = %q", got)
 	}
 }
@@ -144,7 +145,7 @@ func TestBufferedPolicyReplacement(t *testing.T) {
 		put("a", 2)
 		put("b", 3)
 		recorder.drain()
-		if got := table.policy.order.Front().Value.(*resident).key; got != "b" {
+		if got := mostRecent(t, table); got != "b" {
 			t.Errorf("original hit %t: delayed record moved %q ahead of b", hit, got)
 		}
 		if got := table.policy.freq.estimate("a"); got != 1 {
@@ -155,7 +156,7 @@ func TestBufferedPolicyReplacement(t *testing.T) {
 
 func TestBufferedPolicyFullQueue(t *testing.T) {
 	table := policyFixture(2, "a", "b")
-	recorder := &bufferedPolicy{table: table, records: make(chan accessRecord, 1), done: make(chan struct{}), drop: true, batchSize: policyBatch}
+	recorder := &bufferedPolicy{table: table, records: make(chan access, 1), done: make(chan struct{}), drop: true, batchSize: policyBatch}
 	recorder.get("a")
 	if e, ok := recorder.get("b"); !ok || e.value != 1 {
 		t.Errorf("overloaded read = %d, %t", e.value, ok)
@@ -165,7 +166,7 @@ func TestBufferedPolicyFullQueue(t *testing.T) {
 	if recorder.applied != 1 || recorder.dropped.Load() != 1 {
 		t.Fatalf("applied %d, dropped %d", recorder.applied, recorder.dropped.Load())
 	}
-	if got := table.policy.order.Front().Value.(*resident).key; got != "a" {
+	if got := mostRecent(t, table); got != "a" {
 		t.Errorf("expected only a to move, got %q", got)
 	}
 	if len(table.entries) != 2 {
@@ -188,7 +189,7 @@ func TestPolicyBatchSize(t *testing.T) {
 		if recorder.batches != (33+size-1)/size || recorder.applied != 33 || recorder.dropped.Load() != 0 {
 			t.Errorf("size %d: %d batches for %d applied", size, recorder.batches, recorder.applied)
 		}
-		if table.policy.order.Front().Value.(*resident).key != "a" {
+		if mostRecent(t, table) != "a" {
 			t.Errorf("size %d lost last hit", size)
 		}
 	}

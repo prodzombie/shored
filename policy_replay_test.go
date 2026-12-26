@@ -27,7 +27,7 @@ func replayWithPausedWorker(t *testing.T, requests []policyRequest) (int, int64)
 	t.Helper()
 	table := policyFixture(32)
 	worker := &bufferedPolicy{
-		table: table, records: make(chan accessRecord, policyBatch), done: make(chan struct{}),
+		table: table, records: make(chan access, policyBatch), done: make(chan struct{}),
 		batchSize: policyBatch, drop: true,
 	}
 	hits := 0
